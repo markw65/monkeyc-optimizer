@@ -1,24 +1,21 @@
 {
   "compilerOptions": {
-    "baseUrl": "./",
     "outDir": "build",
     "module": "esnext",
     "target": "esnext",
     "checkJs": true /* Type check .js files. */,
     "lib": ["esnext"],
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
     "noImplicitReturns": true,
     "sourceMap": true,
     "declaration": true,
     "useUnknownInCatchVariables": true,
     "strict": true,
-    "paths": {
-      "src/*.peggy": ["src/*.d.ts"]
-    }
+    "types": ["node", "mocha"]
   },
 
-  "include": ["src/**/*.ts", "src/*.peggy", "test/mocha/**/*.ts"],
+  "include": ["src/**/*.ts", "test/mocha/**/*.ts"],
   "exclude": [
     "build",
     "node_modules",

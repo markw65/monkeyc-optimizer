@@ -1,6 +1,6 @@
-import { xmlUtil } from "./sdk-util";
-
-export declare function parse(
-  input: string,
-  options: Record<string, unknown>
-): [xmlUtil.Prolog, xmlUtil.Element, xmlUtil.Misc[]];
+declare module "src/xml.peggy" {
+  export function parse(
+    input: string,
+    options: Record<string, unknown>
+  ): [unknown, unknown, unknown];
+}

@@ -127,6 +127,10 @@ runBuild([
       { in: "test/mocha/root.spec.ts", out: "mocha" },
       "src/cftinfo.ts",
     ],
+    alias: {
+      "src/xml.peggy": "./src/xml.peggy",
+      "src/jungle.peggy": "./src/jungle.peggy",
+    },
     chunkNames: "chunk-[hash]",
     bundle: true,
     platform: "node",

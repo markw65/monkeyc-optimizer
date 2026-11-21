@@ -81,7 +81,7 @@
     "prettier": "^3.8.1",
     "prettier-plugin-pegjs": "^1.0.1",
     "priorityqueuejs": "^2.0.0",
-    "typescript": "^5.0.4"
+    "typescript": "^6.0.3"
   },
   "prettier": {
     "trailingComma": "es5"
