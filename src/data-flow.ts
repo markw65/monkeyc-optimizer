@@ -336,7 +336,7 @@ export function buildDataFlowGraph(
       const nextResult = lookupNext(state, results, "decls", next.property);
       if (!nextResult) break;
       results = nextResult;
-      node = path.shift()!;
+      path.shift();
     }
     const decl = lookupDefToDecl(results);
     if (decl && path.length) {

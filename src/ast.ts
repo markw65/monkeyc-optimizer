@@ -59,6 +59,14 @@ type TypeInfoFromConst<T> = {
   [K in keyof T]: SubInfoFromConst<T[K]>;
 };
 
+type Assert<T extends true> = T;
+
+type MutuallyAssignable<A, B> = [A] extends [B]
+  ? [B] extends [A]
+    ? true
+    : false
+  : false;
+
 /*
  * This ensures that mctreeTypeInfo has every key of MCTreeTypeInfo,
  * and that the corresponding arrays contain every element of the
@@ -68,10 +76,9 @@ type TypeInfoFromConst<T> = {
  * mctreeTypeInfo needs updating.
  *
  */
-function _check(x: MCTreeTypeInfo) {
-  const y: TypeInfoFromConst<typeof mctreeTypeInfo> = x;
-  x = y;
-}
+export type _Check = Assert<
+  MutuallyAssignable<MCTreeTypeInfo, TypeInfoFromConst<typeof mctreeTypeInfo>>
+>;
 
 const mctreeTypeInfo = {
   ArrayExpression: { keys: ["elements"], expr: true },

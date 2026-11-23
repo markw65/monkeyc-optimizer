@@ -333,7 +333,7 @@ function inliningLooksUseful(
       return true;
     }
     if (attrs & StateNodeAttributes.PRIVATE) return false;
-    for (let i = state.stack.length; i--; ) {
+    for (let i = state.stack.length; i--;) {
       const callerClass = state.stack[i].sn;
       if (callerClass.type === "ClassDeclaration") {
         if (getSuperClasses(callerClass)?.has(calleeClass)) {
@@ -458,8 +458,7 @@ function fixupLocalsMap(state: ProgramStateAnalysis) {
 }
 
 type InlineBody =
-  | mctree.BlockStatement
-  | mctree.ExpressionStatement["expression"];
+  mctree.BlockStatement | mctree.ExpressionStatement["expression"];
 type InlineBodyReturn<T extends InlineBody> =
   | T
   | (T extends mctree.BlockStatement
@@ -659,8 +658,7 @@ function processInlineBody<T extends InlineBody>(
             const rep = fixId(node.argument);
             if (rep) {
               node.argument = rep as
-                | mctree.Identifier
-                | mctree.MemberExpression;
+                mctree.Identifier | mctree.MemberExpression;
             }
           }
           break;
@@ -1160,9 +1158,7 @@ export function applyTypeIfNeeded(node: mctree.Node) {
 }
 
 type ScopedEntity =
-  | mctree.Identifier
-  | mctree.MemberExpression
-  | mctree.ThisExpression;
+  mctree.Identifier | mctree.MemberExpression | mctree.ThisExpression;
 
 function fixNodeScope(
   state: ProgramStateAnalysis,
@@ -1249,7 +1245,7 @@ function fixNodeScope(
           end: node.end,
           loc: node.loc,
         };
-        let root = null;
+        let root;
         let property: ScopedEntity = current;
         do {
           root = property;

@@ -325,7 +325,7 @@ export async function analyze(
   config: BuildConfig,
   allowParseErrors?: boolean
 ): Promise<ProgramStateAnalysis> {
-  let hasTests = false;
+  let hasTests: boolean;
   let markApi = true;
   const preState: ProgramState = {
     fnMap,

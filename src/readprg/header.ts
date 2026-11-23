@@ -41,7 +41,7 @@ export function parseHeader(view: DataView) {
     header.glanceOffsets.code = view.getUint32((offset += 4) - 4);
   }
   if (view.byteLength > offset) {
-    header.flags = view.getUint32((offset += 4) - 4);
+    header.flags = view.getUint32(offset);
   }
   return header;
 }

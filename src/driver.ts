@@ -153,6 +153,14 @@ export async function driver() {
         if (value == null) return key;
         postProcessTarget = value;
         break;
+      case "sdkPath":
+        if (value == null) return key;
+        sdkPath = value;
+        break;
+      case "connectIQPath":
+        if (value == null) return key;
+        connectIQPath = value;
+        break;
       case "warnings":
         compilerWarnings = !value || /^(true|1)$/i.test(value);
         break;

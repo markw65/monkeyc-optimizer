@@ -5,6 +5,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import peggy from "peggy";
 
+const { generate } = peggy;
 const MONKEYC_OPTIMIZER = JSON.parse(await fs.readFile("./package.json"));
 
 const esmDir = "build/esm";
@@ -84,12 +85,10 @@ const peggyPlugin = {
           plugins: [peggyOptimizer],
         };
         if (build.initialOptions.sourcemap) {
-          const sourceAndMap = peggy
-            .generate(source, {
-              ...options,
-              output: "source-and-map",
-            })
-            .toStringWithSourceMap({});
+          const sourceAndMap = generate(source, {
+            ...options,
+            output: "source-and-map",
+          }).toStringWithSourceMap({});
           let contents = sourceAndMap.code;
           const sourceMap = sourceAndMap.map.toJSON();
           sourceMap.sources = sourceMap.sources.map((src) => {
@@ -102,7 +101,7 @@ const peggyPlugin = {
           return { contents, loader: "js" };
         } else {
           return {
-            contents: peggy.generate(source, {
+            contents: generate(source, {
               ...options,
               output: "source",
             }),
