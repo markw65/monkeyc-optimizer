@@ -11,10 +11,7 @@ import {
 import { forEach, pushUnique } from "./util";
 
 export type RootStateNode =
-  | ProgramStateNode
-  | FunctionStateNode
-  | ModuleStateNode
-  | ClassStateNode;
+  ProgramStateNode | FunctionStateNode | ModuleStateNode | ClassStateNode;
 
 const Terminals = {
   BreakStatement: "break",
@@ -106,7 +103,7 @@ class LocalState<T extends EventConstraint<T>> {
       this.addEdge(this.curBlock, block);
     }
     this.unreachable = false;
-    for (let i = this.stack.length; i--; ) {
+    for (let i = this.stack.length; i--;) {
       const si = this.stack[i];
       if (si.throw) {
         block.exsucc = si.throw;
@@ -124,7 +121,7 @@ class LocalState<T extends EventConstraint<T>> {
   terminal(type: keyof typeof Terminals) {
     const re = Terminals[type];
     let finalies: Set<number> | null = null;
-    for (let i = this.stack.length; i--; ) {
+    for (let i = this.stack.length; i--;) {
       const fin = this.stack[i].finally;
       if (fin && (re !== "throw" || !this.stack[i].throw)) {
         this.addEdge(this.curBlock, fin);
@@ -371,9 +368,10 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
             return [];
           }
           const next = {};
+          let savedBlock: Block<T> | null = null;
           if (node.param && node.param.type === "BinaryExpression") {
             this.traverse(node.param);
-            localState.addEdge(localState.curBlock, next);
+            savedBlock = localState.curBlock;
             localState.newBlock();
           }
           this.traverse(node.body);
@@ -382,6 +380,9 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
               localState.curBlock,
               top.finally ?? top.posttry!
             );
+          }
+          if (savedBlock) {
+            localState.addEdge(savedBlock, next);
           }
           localState.unreachable = true;
           localState.newBlock(next);
@@ -584,7 +585,7 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
         }
         forEach(events, (event) => {
           if (event.mayThrow) {
-            for (let i = localState.stack.length; i--; ) {
+            for (let i = localState.stack.length; i--;) {
               const target = localState.stack[i].throw;
               if (target) {
                 if (localState.curBlock.exsucc) {
@@ -682,7 +683,7 @@ function cleanCfg<T extends EventConstraint<T>>(head: Block<T>) {
         }
         if (succ.exsucc) {
           const preds = succ.exsucc.expreds!;
-          for (let i = preds.length; i--; ) {
+          for (let i = preds.length; i--;) {
             if (preds[i] === succ) {
               // If cur has an exsucc, we already
               // checked that its the same as succ's,

@@ -447,6 +447,22 @@ export function buildDataFlowGraph(
             }
             break;
           case "BinaryExpression":
+            if (
+              wantsAllRefs &&
+              node.operator === "instanceof" &&
+              node.left.type === "Identifier" &&
+              stmt.type === "TryStatement" &&
+              stmt.handler
+            ) {
+              if (
+                stmt.handler.type === "CatchClause"
+                  ? stmt.handler.param === node
+                  : some(stmt.handler.catches, (cc) => cc.param === node)
+              ) {
+                return getFlowEvent(node, stmt, findDecl);
+              }
+            }
+            break;
           case "UnaryExpression":
           case "SizedArrayExpression":
           case "ArrayExpression":
