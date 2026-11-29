@@ -396,7 +396,7 @@ export function buildDataFlowGraph(
           liveStmts.delete(node);
           defs.forEach((count, def) => {
             if (count > 1) {
-              defs.set(def, count--);
+              defs.set(def, count - 1);
               return;
             }
             const v = liveDefs.get(def);
