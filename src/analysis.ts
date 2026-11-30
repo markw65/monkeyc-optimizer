@@ -1,34 +1,27 @@
 import * as path from "path";
-import { hasProperty, resolveDiagnosticsMap } from "./api";
+import {
+  getOneProductMask,
+  getProductFullMask,
+  hasProperty,
+  resolveDiagnosticsMap,
+} from "./api";
 import { JungleQualifier, JungleResourceMap, Target } from "./jungles";
+import { manifestProducts } from "./manifest";
 import { analyze, getFileASTs, reportMissingSymbols } from "./mc-rewrite";
 import {
+  Analysis,
   BuildConfig,
   Diagnostic,
   ExcludeAnnotationsMap,
+  ExcludeMap,
   FilesToOptimizeMap,
-  ProgramStateAnalysis,
+  PreAnalysis,
+  ProductInfo,
 } from "./optimizer-types";
 import { pragmaChecker } from "./pragma-checker";
-import { xmlUtil } from "./sdk-util";
-import { TypeMap } from "./type-flow/interp";
+import { DeviceInfo, getDeviceInfo, xmlUtil } from "./sdk-util";
 import { analyze_module_types } from "./type-flow/module-types";
 import { globa } from "./util";
-import { manifestProducts } from "./manifest";
-
-export type PreAnalysis = {
-  fnMap: FilesToOptimizeMap;
-  paths: string[];
-  recommendedBaseSourcePath?: string | false;
-};
-
-export type Analysis = {
-  fnMap: FilesToOptimizeMap;
-  paths: string[];
-  recommendedBaseSourcePath?: string | false;
-  state: ProgramStateAnalysis;
-  typeMap?: TypeMap | null | undefined;
-};
 
 export function relative_path_no_dotdot(relative: string) {
   return relative.replace(
@@ -195,16 +188,33 @@ export async function getProjectAnalysisHelper(
   targets: Target[],
   analysis: PreAnalysis | null,
   manifestXML: xmlUtil.Document,
-  options: BuildConfig
+  options: BuildConfig,
+  devices?: DeviceInfo
 ): Promise<Analysis | PreAnalysis> {
-  const targetInfoMap: Map<string, PreAnalysis> = new Map();
+  type TargetInfo = PreAnalysis & { products: bigint };
+  const targetInfoMap: Map<string, TargetInfo> = new Map();
   const workspace = options.workspace ?? process.cwd();
   const outputPath = options.outputPath ?? "bin/optimized";
   const sourceKeys: Set<string> = new Set();
   const cache: GlobCache = new Map();
+  const productMap = new Map<string, number>();
+  const productRevMap = new Map<number, string>();
+  const getProductMask = (product: string) => {
+    const size = productMap.size;
+    const val =
+      productMap.get(product) ??
+      (productRevMap.set(size, product), productMap.set(product, size), size);
+
+    return getOneProductMask(val);
+  };
+  const addProducts = (info: TargetInfo, product?: string) => {
+    if (!product) return;
+    info.products = info.products | getProductMask(product);
+  };
 
   const addTargetInfo = async (
     name: string,
+    product: string,
     qualifier: JungleQualifier,
     root: string
   ) => {
@@ -218,11 +228,21 @@ export async function getProjectAnalysisHelper(
       ":::" +
       (qualifier.excludeAnnotations ?? []).sort().join("::");
 
-    if (targetInfoMap.has(key)) return;
+    const existing = targetInfoMap.get(key);
+    if (existing) {
+      addProducts(existing, product);
+      return;
+    }
     if (name === "") {
       sourceKeys.add(sourceKey);
     }
-    targetInfoMap.set(key, { fnMap: {}, paths: [] });
+    const newAnalysis: TargetInfo = {
+      fnMap: {},
+      paths: [],
+      products: 0n,
+    };
+    addProducts(newAnalysis, product);
+    targetInfoMap.set(key, newAnalysis);
     const preAnalysis = await fileInfoFromConfig(
       root,
       path.resolve(workspace, outputPath ?? "bin/optimized"),
@@ -232,17 +252,24 @@ export async function getProjectAnalysisHelper(
       name,
       cache
     );
-    targetInfoMap.set(key, preAnalysis);
+    targetInfoMap.set(key, { ...preAnalysis, products: newAnalysis.products });
   };
 
   await Promise.all(
     targets
-      .map(({ qualifier }) => addTargetInfo("", qualifier, workspace))
+      .map(({ product, qualifier }) =>
+        addTargetInfo("", product, qualifier, workspace)
+      )
       .concat(
-        targets.flatMap(({ qualifier }) => {
+        targets.flatMap(({ product, qualifier }) => {
           if (!qualifier.barrelMap) return [];
           return Object.entries(qualifier.barrelMap).map(([name, bm]) =>
-            addTargetInfo(name, bm.qualifier, path.dirname(bm.jungles[0]))
+            addTargetInfo(
+              name,
+              product,
+              bm.qualifier,
+              path.dirname(bm.jungles[0])
+            )
           );
         })
       )
@@ -303,24 +330,44 @@ export async function getProjectAnalysisHelper(
       .map((p) => path.relative(jungleDir, p))
       .join(";");
 
-  const result = Array.from(targetInfoMap.values()).reduce(
+  type CombinedInfo = {
+    fnMap: FilesToOptimizeMap;
+    pathSet: Set<string>;
+    excludeMap: ExcludeMap;
+  };
+  const result = Array.from(targetInfoMap.values()).reduce<CombinedInfo>(
     (cur, result) => {
-      if (!cur) return result;
-      Object.entries(result.fnMap).forEach(([key, value]) => {
-        if (cur.fnMap[key]) {
-          if (cur.fnMap[key].barrel !== value.barrel) {
-            cur.fnMap[key + "::" + value.barrel] = value;
+      const entries = Object.entries(result.fnMap);
+      if (entries.length) {
+        entries.forEach(([key, value]) => {
+          let fnMapEntry = cur.fnMap[key];
+          if (fnMapEntry) {
+            if (fnMapEntry.barrel !== value.barrel) {
+              fnMapEntry = cur.fnMap[key + "::" + value.barrel] = value;
+            }
+          } else {
+            fnMapEntry = cur.fnMap[key] = value;
           }
-        } else {
-          cur.fnMap[key] = value;
-        }
-      });
-      cur.paths.push(...result.paths);
+          fnMapEntry.productMask =
+            (fnMapEntry.productMask ?? 0n) | result.products;
+        });
+        // every fnMapEntry has the same set of excludeAnnotations, so pick the
+        // first one
+        const excludeAnnotations = entries[0][1].excludeAnnotations;
+        Object.keys(excludeAnnotations).forEach((exclude) =>
+          cur.excludeMap.set(
+            exclude,
+            (cur.excludeMap.get(exclude) ?? 0n) | result.products
+          )
+        );
+      }
+      result.paths.forEach((p) => cur.pathSet.add(p));
       return cur;
     },
-    null as PreAnalysis | null
+    { fnMap: {}, pathSet: new Set(), excludeMap: new Map() }
   );
-  if (!result) {
+  const { fnMap, excludeMap } = result;
+  if (!Object.keys(fnMap).length) {
     throw new Error(
       `No valid devices found in manifest. Found ${
         manifestProducts(manifestXML)
@@ -329,7 +376,14 @@ export async function getProjectAnalysisHelper(
       }`
     );
   }
-  const { fnMap, paths } = result;
+  const paths = Array.from(result.pathSet);
+
+  // release is 0b0101...0101
+  const release = getProductFullMask(productMap.size) / 3n;
+  // debug is 0b1010...1010
+  const debug = release << 1n;
+  excludeMap.set("release", release);
+  excludeMap.set("debug", debug);
 
   Object.values(fnMap).forEach((v) => (v.excludeAnnotations = {}));
 
@@ -365,8 +419,23 @@ export async function getProjectAnalysisHelper(
       );
     }
   });
+
+  if (!devices) {
+    devices = await getDeviceInfo();
+  }
+  const productInfo = {
+    productMap,
+    excludeMap,
+    devices,
+  };
   return {
-    ...(await getFnMapAnalysis(fnMap, resourcesMap, manifestXML, options)),
+    ...(await getFnMapAnalysis(
+      fnMap,
+      resourcesMap,
+      manifestXML,
+      options,
+      productInfo
+    )),
     paths,
     ...(recommendedBaseSourcePath != null && { recommendedBaseSourcePath }),
   };
@@ -376,9 +445,17 @@ export async function getFnMapAnalysis(
   fnMap: FilesToOptimizeMap,
   resourcesMap: Record<string, JungleResourceMap>,
   manifestXML: xmlUtil.Document,
-  options: BuildConfig
+  options: BuildConfig,
+  productInfo?: ProductInfo
 ) {
-  const state = await analyze(fnMap, resourcesMap, manifestXML, options, true);
+  const state = await analyze(
+    fnMap,
+    resourcesMap,
+    manifestXML,
+    options,
+    true,
+    productInfo
+  );
   if (Object.values(fnMap).every(({ ast }) => ast != null)) {
     reportMissingSymbols(state, options);
   }
@@ -394,5 +471,10 @@ export async function getFnMapAnalysis(
     );
   }
 
-  return { fnMap: fnMap as Analysis["fnMap"], state, typeMap };
+  return {
+    fnMap,
+    state,
+    typeMap,
+    productInfo,
+  };
 }

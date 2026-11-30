@@ -55,6 +55,7 @@ import {
   FunctionStateNode,
   LookupDefinition,
   ModuleStateNode,
+  ProductInfo,
   ProgramState,
   ProgramStateAnalysis,
   ProgramStateLive,
@@ -323,13 +324,15 @@ export async function analyze(
   resourcesMap: Record<string, JungleResourceMap>,
   manifestXML: xmlUtil.Document | undefined,
   config: BuildConfig,
-  allowParseErrors?: boolean
+  allowParseErrors?: boolean,
+  productInfo?: ProductInfo
 ): Promise<ProgramStateAnalysis> {
   let hasTests: boolean;
   let markApi = true;
   const preState: ProgramState = {
     fnMap,
     config,
+    productInfo,
     allFunctions: {},
     allClasses: [],
     nestedClasses: {},
@@ -405,7 +408,7 @@ export async function analyze(
     const { ast, parserError } = value;
     if (!ast) {
       if (allowParseErrors) continue;
-      throw parserError || new Error(`Failed to parse ${value.name}`);
+      throw parserError ?? new Error(`Failed to parse ${value.name}`);
     }
     hasTests = false;
     await collectNamespaces(ast, state);

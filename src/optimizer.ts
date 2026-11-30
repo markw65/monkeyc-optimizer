@@ -4,8 +4,6 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as Prettier from "prettier";
 import {
-  Analysis,
-  PreAnalysis,
   fileInfoFromConfig,
   getProjectAnalysisHelper,
   relative_path_no_dotdot,
@@ -33,8 +31,13 @@ import {
   writeManifest,
 } from "./manifest";
 import { optimizeMonkeyC } from "./mc-rewrite";
-import { BuildConfig, ProgramState } from "./optimizer-types";
-import { appSupport, getSdkPath, xmlUtil } from "./sdk-util";
+import {
+  Analysis,
+  BuildConfig,
+  PreAnalysis,
+  ProgramState,
+} from "./optimizer-types";
+import { appSupport, DeviceInfo, getSdkPath, xmlUtil } from "./sdk-util";
 import { TypeMap } from "./type-flow/interp";
 import {
   AwaitedError,
@@ -47,7 +50,7 @@ import { runTaskInPool, startPool, stopPool } from "./worker-pool";
 
 declare const MONKEYC_OPTIMIZER_VERSION: string;
 
-export { Analysis, PreAnalysis, getFnMapAnalysis } from "./analysis";
+export { getFnMapAnalysis } from "./analysis";
 export * from "./optimizer-types";
 export { ExactOrUnion, display } from "./type-flow/types";
 export {
@@ -933,11 +936,12 @@ export function getProjectAnalysis(
   targets: Target[],
   analysis: PreAnalysis | null,
   manifestXML: xmlUtil.Document,
-  options: BuildConfig
+  options: BuildConfig,
+  devices?: DeviceInfo
 ): Promise<Analysis | PreAnalysis> {
   return getConfig(options)
     .then((options) =>
-      getProjectAnalysisHelper(targets, analysis, manifestXML, options)
+      getProjectAnalysisHelper(targets, analysis, manifestXML, options, devices)
     )
     .catch((ex) =>
       Promise.reject(ex instanceof AwaitedError ? ex.resolve() : ex)

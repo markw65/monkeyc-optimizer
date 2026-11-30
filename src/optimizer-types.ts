@@ -1,6 +1,7 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import { BuildConfig, DiagnosticType, LookupRules } from "./build-config";
-import { xmlUtil } from "./sdk-util";
+import { DeviceInfo, xmlUtil } from "./sdk-util";
+import { TypeMap } from "./type-flow/interp";
 import { ExactOrUnion } from "./type-flow/types";
 
 export { BuildConfig, DiagnosticType };
@@ -37,6 +38,7 @@ interface BaseStateNode {
   type_decls?: StateNodeDecls | undefined;
   stack?: ProgramStateStack | undefined;
   attributes: StateNodeAttributes;
+  productMask?: bigint;
 }
 export interface ProgramStateNode extends BaseStateNode {
   type: "Program";
@@ -140,6 +142,7 @@ type ProgramStateStackElem = {
   sn: StateNode;
   usings?: Record<string, ImportUsing>;
   imports?: ImportUsing[];
+  productMask?: bigint;
 };
 export type StateNode =
   | ProgramStateNode
@@ -156,14 +159,9 @@ export type LookupDefinition = {
   results: StateNodeDecl[];
 };
 export type LookupResult =
-  | [string, LookupDefinition[]]
-  | [null, null]
-  | [false, false];
+  [string, LookupDefinition[]] | [null, null] | [false, false];
 export type ByNameStateNodeDecls =
-  | ModuleStateNode
-  | ClassStateNode
-  | FunctionStateNode
-  | ProgramStateNode;
+  ModuleStateNode | ClassStateNode | FunctionStateNode | ProgramStateNode;
 export type ProgramState = {
   allFunctions?: Record<string, FunctionStateNode[]>;
   allClasses?: ClassStateNode[];
@@ -227,6 +225,7 @@ export type ProgramState = {
   diagnostics?: Record<string, PreDiagnostic[]>;
   inlineDiagnostics?: Record<string, Diagnostic[]>;
   enumMap?: Map<mctree.EnumStringMember, EnumStateNode>;
+  productInfo?: ProductInfo;
 };
 export type Finalized<T, Keys extends keyof T> = T & {
   [key in Keys]-?: NonNullable<T[key]>;
@@ -285,5 +284,25 @@ export type FilesToOptimizeMap = {
     parserError?: Error;
     // After analyze, whether this file provides tests.
     hasTests?: boolean;
+    productMask?: bigint;
   };
+};
+
+export type ExcludeMap = Map<string, bigint>;
+export type ProductInfo = {
+  excludeMap: ExcludeMap;
+  productMap: Map<string, number>;
+  devices: DeviceInfo;
+};
+
+export type PreAnalysis = {
+  fnMap: FilesToOptimizeMap;
+  paths: string[];
+  recommendedBaseSourcePath?: string | false;
+  productInfo?: ProductInfo;
+};
+
+export type Analysis = PreAnalysis & {
+  state: ProgramStateAnalysis;
+  typeMap?: TypeMap | null | undefined;
 };

@@ -557,7 +557,12 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
           return [];
         case "CallExpression":
           if (node.callee.type === "Identifier") {
-            const extra = this.stack.splice(rootStack.length);
+            // call lookups always happen non-locally, so remove any local
+            // frames from the stack
+            const extra =
+              rootNode.type === "FunctionDeclaration"
+                ? this.stack.splice(rootStack.length + 1)
+                : [];
             this.traverse(node.callee);
             this.stack.push(...extra);
             return ["arguments"];

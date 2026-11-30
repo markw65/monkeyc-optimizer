@@ -2,6 +2,7 @@ import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import {
   collectNamespaces,
   isLookupCandidate,
+  isStateNode,
   lookupResultContains,
   lookupWithType,
 } from "./api";
@@ -98,6 +99,16 @@ export async function visitReferences(
       }
       if (findSingleDefinition) {
         results = [thisDefn];
+      } else {
+        const { productMask } = scope;
+        if (productMask != null) {
+          results = results.filter(
+            (result) =>
+              !isStateNode(result) ||
+              result.productMask == null ||
+              (result.productMask & productMask) !== 0n
+          );
+        }
       }
     } else {
       if (!parent) {

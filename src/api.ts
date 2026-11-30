@@ -17,6 +17,7 @@ import {
   DiagnosticInfo,
   DiagnosticType,
   EnumStateNode,
+  ExcludeMap,
   FunctionInfo,
   FunctionStateNode,
   ImportUsing,
@@ -68,6 +69,16 @@ export function parseSdkVersion(version: string | undefined): number {
     parseInt(match[2], 10) * 1000 +
     parseInt(match[3], 10)
   );
+}
+
+export function getProductFullMask(nproducts: number) {
+  // we use two bits per product, so each product can have a release and debug
+  // variant
+  return (1n << BigInt(nproducts * 2)) - 1n;
+}
+
+export function getOneProductMask(product: number) {
+  return 3n << BigInt(product * 2);
 }
 
 export function checkCompilerVersion(version: string, sdkVer: number) {
@@ -280,7 +291,15 @@ function checkOne(
     }, null);
   };
   const lookupInContext = (ns: ClassStateNode | ModuleStateNode) => {
-    const [, lkup] = lookup(state, decls, node, null, ns.stack, false, true);
+    const [, lkup] = lookupHelper(
+      state,
+      decls,
+      node,
+      null,
+      ns.stack,
+      false,
+      true
+    );
     return lkup && lookupToStateNodeDecls(lkup);
   };
   // follow the super chain, looking up node in each class's scope
@@ -443,7 +462,7 @@ export function lookupNext(
  *  - [false, false] - if the lookup fails, but its not an error because its not the kind of expression we can lookup
  *  - [null, null] - if the lookup fails unexpectedly.
  */
-function lookup(
+function lookupHelper(
   state: ProgramStateLive,
   decls: DeclKind,
   node: mctree.Node,
@@ -459,7 +478,7 @@ function lookup(
       if (!property) break;
       let result;
       if (node.object.type === "ThisExpression") {
-        [, result] = lookup(
+        [, result] = lookupHelper(
           state,
           decls,
           node.property,
@@ -469,7 +488,7 @@ function lookup(
           true
         );
       } else {
-        const [, results] = lookup(
+        const [, results] = lookupHelper(
           state,
           decls,
           node.object,
@@ -532,7 +551,7 @@ function lookup(
             if (inStatic && state.config?.enforceStatic !== "NO") {
               inStatic = false;
               if (hasProperty(si[decls], node.name)) {
-                const r = si[decls]![node.name].filter((s) => {
+                const r = si[decls][node.name].filter((s) => {
                   switch (s.type) {
                     case "FunctionDeclaration":
                     case "VariableDeclarator":
@@ -653,6 +672,51 @@ function lookup(
   return [false, false];
 }
 
+function lookup(
+  state: ProgramStateLive,
+  decls: DeclKind,
+  node: mctree.Node,
+  name?: string | null | undefined,
+  maybeStack?: ProgramStateStack | null,
+  nonlocal?: boolean,
+  ignoreImports?: boolean
+): LookupResult {
+  const stack = maybeStack ?? state.stack;
+  const results = lookupHelper(
+    state,
+    decls,
+    node,
+    name,
+    stack,
+    nonlocal,
+    ignoreImports
+  );
+  if (!results[1]) return results;
+  if (stack[0].productMask != null) {
+    for (let i = stack.length; ;) {
+      const pm = stack[--i].sn.productMask;
+      if (pm != null) {
+        if (pm !== stack[0].productMask) {
+          results[1] = results[1].filter((ld) => {
+            ld.results = ld.results.filter(
+              (sn) =>
+                !isStateNode(sn) ||
+                sn.productMask == null ||
+                (sn.productMask & pm) !== 0n
+            );
+            return ld.results.length > 0;
+          });
+          if (results[1].length === 0) {
+            return [null, null];
+          }
+        }
+        break;
+      }
+    }
+  }
+  return results;
+}
+
 export function lookupWithType(
   state: ProgramStateAnalysis,
   node: mctree.Node,
@@ -728,6 +792,22 @@ export function handleImportUsing(
       parent.imports.push(using);
     }
   }
+}
+
+export function computeProductMask(
+  n: mctree.Declaration,
+  excludeMap: ExcludeMap | undefined,
+  mask: bigint | undefined
+) {
+  if (!excludeMap || mask == null) return mask;
+  let m = mask;
+  n.attrs?.attributes?.elements.forEach((e) => {
+    if (e.type !== "UnaryExpression") return;
+    const exclude = excludeMap.get(e.argument.name);
+    if (exclude == null) return;
+    m &= ~exclude;
+  });
+  return m;
 }
 
 function stateFuncs() {
@@ -815,6 +895,13 @@ function stateFuncs() {
                 if (this.stack.length !== 1) {
                   throw new Error("Unexpected stack length for Program node");
                 }
+                if (this.productInfo) {
+                  const productMask = getProductFullMask(
+                    this.productInfo.productMap.size
+                  );
+                  this.stack[0].productMask = productMask;
+                  this.stack[0].sn.productMask = productMask;
+                }
                 this.stack[0].sn.node = node;
                 if (
                   this.rezAst !== node &&
@@ -835,7 +922,7 @@ function stateFuncs() {
               }
               case "CatchClause":
                 if (node.param) {
-                  const parent = this.top().sn;
+                  const { sn: parent, productMask } = this.top();
                   if (!parent.decls) parent.decls = {};
                   const id =
                     node.param.type === "Identifier"
@@ -849,19 +936,25 @@ function stateFuncs() {
                       node: node.body,
                       decls: { [id.name]: [id] },
                       attributes: StateNodeAttributes.NONE,
+                      productMask,
                     },
                   });
                 }
                 break;
               case "ForStatement":
                 if (node.init && node.init.type === "VariableDeclaration") {
+                  const {
+                    sn: { fullName },
+                    productMask,
+                  } = this.top();
                   this.stack.push({
                     sn: {
                       type: "BlockStatement",
-                      fullName: this.top().sn.fullName,
+                      fullName,
                       name: undefined,
                       node: node,
                       attributes: StateNodeAttributes.NONE,
+                      productMask,
                     },
                   });
                 }
@@ -880,7 +973,15 @@ function stateFuncs() {
               case "ClassDeclaration":
               case "FunctionDeclaration":
               case "ModuleDeclaration": {
-                const parent = this.top().sn;
+                const { sn: parent, productMask: parentMask } = this.top();
+                const productMask =
+                  node.type === "BlockStatement"
+                    ? parentMask
+                    : computeProductMask(
+                        node,
+                        this.productInfo?.excludeMap,
+                        parentMask
+                      );
                 const name = "id" in node ? node.id && node.id.name : undefined;
                 if (name && node.type === "ClassDeclaration") {
                   // nested class declarations are strage. They are looked up in
@@ -893,7 +994,7 @@ function stateFuncs() {
                     (d) => d.node === node
                   );
                   if (sn) {
-                    this.stack.push({ sn });
+                    this.stack.push({ sn, productMask });
                     break;
                   }
                 }
@@ -911,8 +1012,9 @@ function stateFuncs() {
                     node.type === "BlockStatement"
                       ? 0
                       : stateNodeAttrs(node.attrs),
+                  productMask,
                 } as StateNode;
-                this.stack.push({ sn: elm });
+                this.stack.push({ sn: elm, productMask });
                 if (name) {
                   if (!parent.decls) parent.decls = {};
                   if (hasProperty(parent.decls, name)) {
@@ -929,6 +1031,9 @@ function stateFuncs() {
                           /\.mc$/.test(node.loc?.source)
                         ) {
                           e.nodes.set(node, this.stackClone().slice(0, -1));
+                        }
+                        if (productMask != null) {
+                          e.productMask = (e.productMask ?? 0n) | productMask;
                         }
                         this.top().sn = e;
                         break;
@@ -1000,7 +1105,7 @@ function stateFuncs() {
               case "TypedefDeclaration": {
                 this.inType++;
                 const name = node.id!.name;
-                const parent = this.top().sn;
+                const { sn: parent, productMask: parentMask } = this.top();
                 if (!parent.type_decls) parent.type_decls = {};
                 if (!hasProperty(parent.type_decls, name)) {
                   parent.type_decls[name] = [];
@@ -1011,6 +1116,11 @@ function stateFuncs() {
                 ) {
                   break;
                 }
+                const productMask = computeProductMask(
+                  node,
+                  this.productInfo?.excludeMap,
+                  parentMask
+                );
                 const decl = {
                   type: node.type,
                   node,
@@ -1018,6 +1128,7 @@ function stateFuncs() {
                   fullName: parent.fullName + "." + name,
                   attributes: stateNodeAttrs(node.attrs),
                   stack: this.stackClone(),
+                  productMask,
                 } as TypedefStateNode | EnumStateNode;
                 parent.type_decls[name].push(decl);
                 if (decl.type === "EnumDeclaration") {
@@ -1027,10 +1138,15 @@ function stateFuncs() {
                 break;
               }
               case "VariableDeclaration": {
-                const parent = this.top().sn;
+                const { sn: parent, productMask: parentMask } = this.top();
                 if (!parent.decls) parent.decls = {};
                 const decls = parent.decls;
                 const stack = this.stackClone();
+                const productMask = computeProductMask(
+                  node,
+                  this.productInfo?.excludeMap,
+                  parentMask
+                );
                 node.declarations.forEach((decl) => {
                   const name = variableDeclarationName(decl.id);
                   if (!hasProperty(decls, name)) {
@@ -1050,6 +1166,7 @@ function stateFuncs() {
                     fullName: parent.fullName + "." + name,
                     stack,
                     attributes: stateNodeAttrs(node.attrs),
+                    productMask,
                   };
                   decls[name].push(vsn);
                   if (node.kind === "const") {
