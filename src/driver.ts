@@ -31,6 +31,7 @@ import {
 } from "./util";
 import { runTaskInPool, startPool, stopPool } from "./worker-pool";
 import { parseXml } from "./xml-util";
+import { TerminalStatusManager } from "./terminal-manager";
 
 type JungleInfo = {
   jungle: string;
@@ -548,7 +549,7 @@ export async function driver() {
   const runOne = (
     promise: Promise<unknown>,
     serializeSim: { promise: Promise<unknown> },
-    logger: (line: unknown, err?: boolean) => void,
+    logger: (line: string, err?: boolean) => void,
     products: string[] | undefined,
     jungleInfo: JungleInfo
   ) => {
@@ -716,9 +717,17 @@ export async function driver() {
                           product,
                           hasTests,
                         },
-                        spawnByLine(exe, args, logger, {
-                          cwd: workspace,
-                        }),
+                        spawnByLine(
+                          exe,
+                          args,
+                          [
+                            (line) => logger(line, true),
+                            (line) => logger(line, false),
+                          ],
+                          {
+                            cwd: workspace,
+                          }
+                        ),
                       ]);
                     }
                   )
@@ -764,7 +773,8 @@ export async function driver() {
           let resultsSeen = false;
           let expectedErrors = 0;
           let expectedFailures = 0;
-          const handler = (line: string) => {
+          const handler = (line: string, err = false) => {
+            if (err) return logger(line, err);
             if (resultsSeen) {
               line = line.replace(/(\S)(PASS|FAIL|ERROR)\s*$/, "$1 $2");
               const match = line.match(/^((\w|\.)+)\s*(PASS|FAIL|ERROR)\s*$/);
@@ -825,7 +835,7 @@ export async function driver() {
                 pass = false;
               }
             }
-            logger(line);
+            logger(line, err);
           };
           const sim = () =>
             trySim(
@@ -897,7 +907,7 @@ export async function driver() {
             logger(`ERROR: ${ex}`, true);
           } else {
             ex = e.toString();
-            logger(e, true);
+            logger(`${ex}`, true);
           }
         }
         failures.push([jungleFiles, ex]);
@@ -911,17 +921,11 @@ export async function driver() {
   if (parallelism > 1 && !profile) {
     startPool(parallelism);
   }
+  const terminal = jungles.length > 1 ? new TerminalStatusManager() : null;
+  let completed = 0;
   await promiseAll((index: number) => {
     if (index >= jungles.length) return null;
     const jungleFiles = jungles[index];
-    const parts: { line: unknown; err: boolean | undefined }[] = [];
-    const logger =
-      jungles.length > 1
-        ? (line: unknown, err?: boolean) => {
-            parts.push({ line, err });
-          }
-        : (line: unknown, err?: boolean) =>
-            err ? console.error(line) : log(line);
     const jf =
       typeof jungleFiles === "string"
         ? {
@@ -932,6 +936,16 @@ export async function driver() {
             products: null,
           }
         : jungleFiles;
+    const name = path.basename(path.dirname(jf.jungle.split(";")[0]));
+    const parts: { line: string; err: boolean | undefined }[] = [];
+    const logger =
+      jungles.length > 1
+        ? (line: string, err?: boolean) => {
+            terminal?.pushLiveLine(name, line);
+            parts.push({ line, err });
+          }
+        : (line: string, err?: boolean) =>
+            err ? console.error(line) : log(line);
 
     const curProducts =
       jf.products &&
@@ -949,15 +963,15 @@ export async function driver() {
         : runOne(Promise.resolve(), serializeSim, logger, curProducts, jf);
 
     return promise
-      .then(() =>
-        parts.forEach((part) =>
-          part.err ? console.error(part.line) : log(part.line)
-        )
-      )
-      .then(() => logPromise);
+      .then(() => terminal?.writeCompletedOutput(parts))
+      .then(() => logPromise)
+      .finally(() =>
+        terminal?.setPercentage((++completed * 100) / jungles.length)
+      );
   }, parallelism).finally(stopPool);
   log(`Total runtime: ${Date.now() - start}ms`);
   await logPromise;
+  terminal?.cleanup();
   if (failures.length) {
     throw new Error(
       failures
@@ -1007,15 +1021,19 @@ function trySim(
   program: string,
   product: string,
   runTests: boolean | string,
-  handler: (line: string) => void,
+  handler: (line: string, err?: boolean) => void,
   options: BuildConfig
 ) {
+  const lineHandlers = [
+    (line: string) => handler(line, false),
+    (line: string) => handler(line, true),
+  ];
   return (
     process.platform === "darwin"
       ? spawnByLine(
           "pkill",
           ["-f", "Contents/MacOS/simulator"],
-          [handler, handler]
+          lineHandlers
         ).catch(() => {
           /**/
         })
@@ -1023,7 +1041,7 @@ function trySim(
   )
     .then(() => launchSimulator(!runTests, options))
     .then(() =>
-      simulateProgram(program, product!, runTests, [handler, handler], options)
+      simulateProgram(program, product!, runTests, lineHandlers, options)
     )
     .catch((e) => {
       if (e === 1) return;

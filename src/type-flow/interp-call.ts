@@ -57,6 +57,9 @@ export function evaluateCall(
   args: ExactOrUnion[]
 ): InterpStackElem {
   while (!hasValue(callee) || callee.type !== TypeTag.Function) {
+    if (callee.type === TypeTag.Never) {
+      return { value: { type: TypeTag.Never }, node, embeddedEffects: true };
+    }
     const name =
       node.callee.type === "Identifier"
         ? node.callee
@@ -81,6 +84,7 @@ export function evaluateCall(
         ),
         istate.checkTypes
       );
+
     return { value: { type: TypeTag.Any }, node, embeddedEffects: true };
   }
   return checkCallArgs(istate, node, callee.value, args);
