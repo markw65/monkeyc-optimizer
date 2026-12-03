@@ -2,6 +2,12 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.9
+
+- Fix a bug handling `catch (ex instanceof Foo)` where the type of ex would still be unknown in the catch block
+- Fix a typo that could result in suboptimal type propagation in rare edge cases
+- Make the analyzer aware of device specific declarations
+
 ### 1.2.8
 
 - Add `:force_dce` anotation which will cause a method to be removed as long as there are no direct calls to it.
