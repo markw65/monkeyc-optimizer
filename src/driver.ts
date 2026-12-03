@@ -1024,8 +1024,14 @@ function trySim(
   handler: (line: string, err?: boolean) => void,
   options: BuildConfig
 ) {
+  let completed = false;
   const lineHandlers = [
-    (line: string) => handler(line, false),
+    (line: string) => {
+      if (/^(PASSED|FAILED)\b/.test(line)) {
+        completed = true;
+      }
+      handler(line, false);
+    },
     (line: string) => handler(line, true),
   ];
   return (
@@ -1041,7 +1047,15 @@ function trySim(
   )
     .then(() => launchSimulator(!runTests, options))
     .then(() =>
-      simulateProgram(program, product!, runTests, lineHandlers, options)
+      simulateProgram(program, product!, runTests, lineHandlers, options).catch(
+        (e) => {
+          if (e === 1) {
+            if (completed) return;
+            e = new Error("Simulator died");
+          }
+          throw e;
+        }
+      )
     )
     .catch((e) => {
       if (e === 1) return;
