@@ -31,7 +31,7 @@ import {
 } from "./util";
 import { runTaskInPool, startPool, stopPool } from "./worker-pool";
 import { parseXml } from "./xml-util";
-import { TerminalStatusManager } from "./terminal-manager";
+import { OutputPart, TerminalStatusManager } from "./terminal-manager";
 
 type JungleInfo = {
   jungle: string;
@@ -937,7 +937,7 @@ export async function driver() {
           }
         : jungleFiles;
     const name = path.basename(path.dirname(jf.jungle.split(";")[0]));
-    const parts: { line: string; err: boolean | undefined }[] = [];
+    const parts: OutputPart[] = [];
     const logger =
       jungles.length > 1
         ? (line: string, err?: boolean) => {
@@ -971,7 +971,7 @@ export async function driver() {
   }, parallelism).finally(stopPool);
   log(`Total runtime: ${Date.now() - start}ms`);
   await logPromise;
-  terminal?.cleanup();
+  terminal?.cleanupSync();
   if (failures.length) {
     throw new Error(
       failures
