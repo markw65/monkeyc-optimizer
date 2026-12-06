@@ -20,11 +20,12 @@
         "close": false
       },
       "problemMatcher": [
-        "$tsc",
+        "$tsc-watch",
         {
-          "owner": "esbuild-tsc-watch",
+          "owner": "typescript",
+          "source": "esbuild",
           "applyTo": "allDocuments",
-          "fileLocation": "relative",
+          "fileLocation": ["relative", "${workspaceFolder}"],
           "pattern": [
             {
               "regexp": "\\[(ERROR|WARNING|INFO)\\].*? (\\S.*)",
