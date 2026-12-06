@@ -1,3 +1,5 @@
 project.manifest = ../base/manifest.xml
 
 base.sourcePath = ../base/source;source
+base.excludeAnnotations = fr235
+fr235.excludeAnnotations = notFr235

@@ -10,7 +10,7 @@ const args = [
   "--typeCheckLevel",
   "Strict",
   "--run-tests",
-  "--product=pick-one",
+  "--product=fr955",
 ];
 
 async function testOne(jungle) {
@@ -26,8 +26,19 @@ async function testOne(jungle) {
       content.split(/[\r\n]+/).map((arg) => arg.replace(/^\s*(.*?)\s*$/, "$1"))
     )
     .catch(() => []);
-  const cmd = args.concat("--jungle", jungle, extraArgs);
-  await [cmd.concat("--analyze-only"), cmd].reduce((p, c) => {
+  let cmd = args.concat("--jungle", jungle);
+  if (extraArgs.some((a) => a.startsWith("--product="))) {
+    cmd = cmd.filter((c) => !c.startsWith("--product="));
+  }
+  cmd = cmd.concat(extraArgs);
+  await [
+    cmd
+      .filter(
+        (c) => !c.startsWith("--product=") && !c.startsWith("--run-tests")
+      )
+      .concat("--analyze-only"),
+    cmd,
+  ].reduce((p, c) => {
     return p.then(() => {
       console.log(`Running: ${c.map((s) => JSON.stringify(s)).join(" ")}`);
       return spawnByLine("node", c, (line) => console.log(line));

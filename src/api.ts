@@ -106,6 +106,22 @@ export function checkCompilerVersion(version: string, sdkVer: number) {
   return sdkVer <= v2;
 }
 
+export function getStateNodesForName(
+  state: ProgramStateAnalysis,
+  name: string
+) {
+  const possible =
+    hasProperty(state.allDeclarations, name) && state.allDeclarations[name];
+  if (!possible) return null;
+  const { productMask } = state.top();
+  if (productMask == null) return possible;
+  const filtered = possible.filter(
+    (sn) => sn.productMask == null || (sn.productMask & productMask) !== 0n
+  );
+
+  return filtered.length ? filtered : null;
+}
+
 export function pushRootNode(
   state: ProgramStateAnalysis,
   stack: ProgramStateStack,
@@ -698,12 +714,19 @@ function lookup(
       if (pm != null) {
         if (pm !== stack[0].productMask) {
           results[1] = results[1].filter((ld) => {
-            ld.results = ld.results.filter(
-              (sn) =>
-                !isStateNode(sn) ||
-                sn.productMask == null ||
-                (sn.productMask & pm) !== 0n
-            );
+            ld.results = ld.results.filter((sn) => {
+              if (!isStateNode(sn)) {
+                if (sn.type !== "EnumStringMember") {
+                  return true;
+                }
+                const enumDecl = state.enumMap?.get(sn);
+                if (!enumDecl) {
+                  return true;
+                }
+                sn = enumDecl;
+              }
+              return sn.productMask == null || (sn.productMask & pm) !== 0n;
+            });
             return ld.results.length > 0;
           });
           if (results[1].length === 0) {

@@ -1,6 +1,7 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import {
   formatAstLongLines,
+  getStateNodesForName,
   getSuperClasses,
   hasProperty,
   isLocal,
@@ -204,9 +205,7 @@ function filterDecls(
   decls: { sn: StateNode; exact: boolean }[],
   next: mctree.Identifier
 ): [StateNode[], StateNode[]] | [null, null] {
-  const possible =
-    hasProperty(state.allDeclarations, next.name) &&
-    state.allDeclarations[next.name];
+  const possible = getStateNodesForName(state, next.name);
   if (!possible) return [null, null];
 
   const result = decls.reduce<
