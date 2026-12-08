@@ -2,7 +2,6 @@ import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import assert from "node:assert";
 import {
   formatAstLongLines,
-  getSuperClasses,
   handleImportUsing,
   hasProperty,
   isClassVariable,
@@ -109,6 +108,7 @@ import {
   unionInto,
 } from "./type-flow/union-type";
 import { every, forEach, log, map, reduce, some } from "./util";
+import { isSubclassOf, isSuperclassOf } from "./class-utils";
 
 const logging = true;
 
@@ -991,9 +991,8 @@ function propagateTypes(
             baseObj.klass.value,
             (cls) =>
               cls === selfClassDecl ||
-              getSuperClasses(cls)?.has(selfClassDecl!) ||
-              getSuperClasses(selfClassDecl!)?.has(cls) ||
-              false
+              isSubclassOf(selfClassDecl, cls) ||
+              isSuperclassOf(selfClassDecl, cls)
           )
         ) {
           const last = decl.path[decl.path.length - 1];
@@ -1484,7 +1483,7 @@ function propagateTypes(
                         (rdec) =>
                           ldec === rdec ||
                           (ldec.type === "ClassDeclaration" &&
-                            getSuperClasses(ldec)?.has(rdec))
+                            isSuperclassOf(rdec, ldec))
                       )
                   );
                   if (leftReduced.length !== leftDecls.length) {

@@ -1,4 +1,5 @@
-import { getSuperClasses, hasProperty } from "../api";
+import { hasProperty } from "../api";
+import { isSubclassOf, isSuperclassOf } from "../class-utils";
 import { unhandledType } from "../data-flow";
 import { some } from "../util";
 import { tupleForEach } from "./array-type";
@@ -216,14 +217,11 @@ function couldBeValue(pair: ValuePairs, shallow: boolean) {
     }
     case TypeTag.Class: {
       return some(pair.avalue, (sna) => {
-        const superA = getSuperClasses(sna);
-        return some(pair.bvalue, (snb) => {
-          if (sna === snb || (superA && superA.has(snb))) {
-            return true;
-          }
-          const superB = getSuperClasses(snb);
-          return superB ? superB.has(sna) : false;
-        });
+        return some(
+          pair.bvalue,
+          (snb) =>
+            sna === snb || isSuperclassOf(snb, sna) || isSubclassOf(snb, sna)
+        );
       });
     }
 

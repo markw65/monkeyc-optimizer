@@ -54,6 +54,9 @@ export interface ModuleStateNode extends BaseStateNode {
   name: string;
   fullName: string;
 }
+
+export type ClassMaskType = bigint;
+export type ClassIdType = bigint;
 export interface ClassStateNode extends BaseStateNode {
   type: "ClassDeclaration";
   node: mctree.ClassDeclaration;
@@ -66,6 +69,9 @@ export interface ClassStateNode extends BaseStateNode {
   // check any StateNode without having to check if
   // its a class.
   superClasses?: Set<StateNode>;
+  ancestorClassMask: ClassMaskType;
+  descendantClassMask: ClassMaskType;
+  thisClassId: ClassIdType;
 }
 
 export type FunctionInfo = {
@@ -165,6 +171,7 @@ export type ByNameStateNodeDecls =
 export type ProgramState = {
   allFunctions?: Record<string, FunctionStateNode[]>;
   allClasses?: ClassStateNode[];
+  classByBit?: Map<bigint, ClassStateNode>;
   nestedClasses?: Record<string, ClassStateNode[]>;
   allModules?: Set<ModuleStateNode>;
   allCached?: Set<TypedefStateNode | VariableStateNode | EnumStateNode>;
@@ -250,6 +257,7 @@ export type ProgramStateLive = Finalized<
 export type ProgramStateAnalysis = Finalized<
   ProgramStateLive,
   | "allClasses"
+  | "classByBit"
   | "nestedClasses"
   | "allModules"
   | "allCached"

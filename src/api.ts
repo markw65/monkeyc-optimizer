@@ -48,16 +48,7 @@ import { SingleTypeSpec } from "@markw65/prettier-plugin-monkeyc/build/estree-ty
 
 export { visitReferences, visitorNode } from "./visitor";
 export { hasProperty, traverseAst, visit_resources };
-
-/*
- * This is an unfortunate hack. I want to be able to extract things
- * like the types of all of a Class's variables (in particular the type
- * of each member of Activity.Info), and also map things like enum names
- * to their values (eg to take font names, and color names to their values).
- * The only place I can find this information is in api.mir, which is totally
- * undocumented. The same could be said of compiler.json and simulator.json,
- * but those are at least in a standard format.
- */
+export { getClassListFromMask } from "./class-utils";
 
 export function parseSdkVersion(version: string | undefined): number {
   if (!version) return 0;

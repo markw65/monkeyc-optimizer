@@ -1,7 +1,6 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import {
   diagnosticHelper,
-  getSuperClasses,
   hasProperty,
   isLookupCandidate,
   isStateNode,
@@ -25,6 +24,7 @@ import {
   VariableStateNode,
 } from "./optimizer-types";
 import { renameVariable } from "./variable-renamer";
+import { isSuperclassOf } from "./class-utils";
 
 // Note: Keep in sync with replaceInlinedSubExpression below
 export function inlinableSubExpression(expr: mctree.Expression) {
@@ -328,7 +328,7 @@ function inliningLooksUseful(
       0
     );
     if (!attrs) return true;
-    if (state.stack[stack.length - 1] === stack[stack.length - 1]) {
+    if (state.stack[stack.length - 1].sn === calleeClass) {
       // same class means its always ok
       return true;
     }
@@ -336,7 +336,7 @@ function inliningLooksUseful(
     for (let i = state.stack.length; i--;) {
       const callerClass = state.stack[i].sn;
       if (callerClass.type === "ClassDeclaration") {
-        if (getSuperClasses(callerClass)?.has(calleeClass)) {
+        if (isSuperclassOf(calleeClass, callerClass)) {
           return true;
         }
         // no special access for methods of nested classes

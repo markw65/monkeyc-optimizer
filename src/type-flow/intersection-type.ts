@@ -1,4 +1,5 @@
-import { getSuperClasses, hasProperty } from "../api";
+import { hasProperty } from "../api";
+import { isSubclassOf, isSuperclassOf } from "../class-utils";
 import { unhandledType } from "../data-flow";
 import {
   ClassStateNode,
@@ -294,13 +295,10 @@ function intersectionValue(pair: ValuePairs): SingleValue | null {
     case TypeTag.Class: {
       const common = new Set<ClassStateNode>();
       forEach(pair.avalue, (sna) => {
-        const superA = getSuperClasses(sna);
         forEach(pair.bvalue, (snb) => {
-          if (sna === snb || (superA && superA.has(snb))) {
+          if (sna === snb || isSuperclassOf(snb, sna)) {
             common.add(sna);
-          }
-          const superB = getSuperClasses(snb);
-          if (superB && superB.has(sna)) {
+          } else if (isSubclassOf(snb, sna)) {
             common.add(snb);
           }
         });

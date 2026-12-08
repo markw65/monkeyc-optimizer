@@ -2,10 +2,10 @@ import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import {
   diagnostic,
   formatAstLongLines,
-  getSuperClasses,
   hasProperty,
   isStateNode,
 } from "../api";
+import { isSuperclassOf } from "../class-utils";
 import {
   FunctionStateNode,
   ProgramState,
@@ -22,6 +22,7 @@ import {
   tupleMap,
   tupleReduce,
 } from "./array-type";
+import { getEffectiveTrackedType } from "./effective-type";
 import {
   InterpStackElem,
   InterpState,
@@ -49,7 +50,6 @@ import {
   typeFromTypespec,
 } from "./types";
 import { union, unionInto } from "./union-type";
-import { getEffectiveTrackedType } from "./effective-type";
 export function evaluateCall(
   istate: InterpState,
   node: mctree.CallExpression,
@@ -254,19 +254,18 @@ export function checkCallArgs(
   return resultType;
 }
 
+// Check if cur strictly overrides any of funcs
 function isOverride(
   cur: FunctionStateNode,
   funcs: FunctionStateNode | FunctionStateNode[]
 ) {
   const cls = cur.stack?.[cur.stack.length - 1]?.sn;
-  if (cls?.type === "ClassDeclaration" && cls.superClasses) {
-    const supers = getSuperClasses(cls);
+  if (cls?.type === "ClassDeclaration" && cls.superClass) {
     if (
-      supers &&
       some(funcs, (func) => {
         if (func === cur) return false;
         const fcls = func.stack?.[func.stack.length - 1].sn;
-        return fcls ? supers.has(fcls) : false;
+        return fcls?.type === "ClassDeclaration" && isSuperclassOf(fcls, cls);
       })
     ) {
       return true;

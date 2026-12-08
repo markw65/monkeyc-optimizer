@@ -88,6 +88,11 @@ import {
 import { cleanupUnusedVars } from "./unused-exprs";
 import { AwaitedError, pushUnique } from "./util";
 import { renameIdentifier, renameVariable } from "./variable-renamer";
+import {
+  getClassListFromMask,
+  initClassMasks,
+  setClassDescendent,
+} from "./class-utils";
 
 /*
  * Map each name to the list of StateNodes that declare that
@@ -136,7 +141,12 @@ function collectClassInfo(state: ProgramStateAnalysis) {
   const lang = toybox.decls!["Lang"][0] as ModuleStateNode;
   const object = lang.decls!["Object"] as ClassStateNode[];
   const invalidSymbols = state.config?.checkInvalidSymbols ?? "WARNING";
-  state.allClasses.forEach((elm) => {
+  const classByBit = new Map<bigint, ClassStateNode>();
+  state.classByBit = classByBit;
+
+  state.allClasses.forEach((elm, i) => {
+    initClassMasks(elm, i, state.allClasses.length);
+    classByBit.set(elm.thisClassId, elm);
     if (elm.stack![elm.stack!.length - 1].sn.type === "ClassDeclaration") {
       // nested classes don't get access to their contained
       // context. Put them in the global scope instead.
@@ -159,7 +169,11 @@ function collectClassInfo(state: ProgramStateAnalysis) {
           .flat()
           .filter(
             (c): c is ClassStateNode =>
-              isStateNode(c) && c.type === "ClassDeclaration"
+              isStateNode(c) &&
+              c.type === "ClassDeclaration" &&
+              (c.productMask == null ||
+                elm.productMask == null ||
+                (c.productMask & elm.productMask) !== 0n)
           );
       // set it "true" if there is a superClass, but we can't find it.
       elm.superClass = superClass && superClass.length ? superClass : true;
@@ -205,6 +219,43 @@ function collectClassInfo(state: ProgramStateAnalysis) {
     } else if (elm !== object[0]) {
       elm.superClass = object;
     }
+  });
+
+  const maskMap = new Map<bigint, Map<ClassStateNode, bigint>>();
+
+  state.allClasses.forEach((elm) => {
+    const productMask = elm.productMask ?? 0n;
+    let tmp = maskMap.get(productMask);
+    if (!tmp) maskMap.set(productMask, (tmp = new Map()));
+    const map = tmp;
+    function markClassMasks(productMask: bigint, klass: ClassStateNode) {
+      if (!klass.superClass || klass.superClass === true) {
+        return 0n;
+      }
+      const existingMask = map.get(klass);
+      if (existingMask != null) return existingMask;
+      let ancestorClassMask = 0n;
+      map.set(klass, ancestorClassMask);
+      klass.superClass.forEach((s) => {
+        if (s.productMask == null || s.productMask & productMask) {
+          ancestorClassMask |= s.thisClassId;
+          markClassMasks(productMask, s);
+          const subMasks = map.get(s);
+          if (subMasks != null) {
+            ancestorClassMask |= subMasks;
+          }
+        }
+      });
+      map.set(klass, ancestorClassMask);
+      return ancestorClassMask;
+    }
+    elm.ancestorClassMask = markClassMasks(productMask, elm);
+  });
+
+  state.allClasses.forEach((elm) => {
+    getClassListFromMask(state, elm.ancestorClassMask).forEach((ancestor) =>
+      setClassDescendent(ancestor, elm.thisClassId)
+    );
   });
 
   const markOverrides = (

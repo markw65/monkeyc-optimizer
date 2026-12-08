@@ -2,7 +2,6 @@ import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import {
   formatAstLongLines,
   getStateNodesForName,
-  getSuperClasses,
   hasProperty,
   isLocal,
   isStateNode,
@@ -34,6 +33,7 @@ import {
   typeFromTypeStateNodes,
 } from "./types";
 import { unionInto } from "./union-type";
+import { isSubclassOf, isSuperclassOf } from "../class-utils";
 
 export { TypeFlowBlock };
 
@@ -211,19 +211,13 @@ function filterDecls(
   const result = decls.reduce<
     [Set<StateNode>, Set<StateNode>, Set<ClassStateNode>] | null
   >((cur, { sn: decl, exact }) => {
-    let declSups: Set<StateNode> | null | undefined;
-    const getDeclSups = () =>
-      declSups !== undefined
-        ? declSups
-        : decl.type === "ClassDeclaration"
-          ? (declSups = getSuperClasses(decl))
-          : null;
     const found = possible.reduce((flag, poss) => {
       if (
         decl === poss ||
         (!exact &&
           poss.type === "ClassDeclaration" &&
-          getSuperClasses(poss)?.has(decl))
+          decl.type === "ClassDeclaration" &&
+          isSubclassOf(poss, decl))
       ) {
         // poss extends decl, so decl must actually be a poss
         // eg we know obj is an Object, and we call obj.toNumber
@@ -235,13 +229,14 @@ function filterDecls(
         cur[0].add(poss);
         cur[1].add(poss);
         if (cur[2].size && decl === poss && decl.type === "ClassDeclaration") {
-          const posSupers = getSuperClasses(decl);
-          if (posSupers) {
-            cur[2].forEach((s) => posSupers.has(s) && cur![2].delete(s));
-          }
+          cur[2].forEach((s) => isSuperclassOf(s, decl) && cur![2].delete(s));
         }
         return true;
-      } else if (poss.type === "ClassDeclaration" && getDeclSups()?.has(poss)) {
+      } else if (
+        poss.type === "ClassDeclaration" &&
+        decl.type === "ClassDeclaration" &&
+        isSuperclassOf(poss, decl)
+      ) {
         // decl extends poss, so decl remains unchanged
         // eg we know obj is Menu2, we call obj.toString
         // Menu2 doesn't define toString, but Object does
@@ -252,10 +247,9 @@ function filterDecls(
         }
         cur[0].add(decl);
         const supers = Array.from(cur[2]);
-        if (!supers.some((s) => getSuperClasses(s)?.has(poss))) {
-          const posSupers = getSuperClasses(poss);
-          posSupers &&
-            supers.forEach((s) => posSupers.has(s) && cur![2].delete(s));
+        if (!supers.some((s) => isSuperclassOf(poss, s))) {
+          poss.ancestorClassMask &&
+            supers.forEach((s) => isSuperclassOf(s, poss) && cur![2].delete(s));
           cur[2].add(poss);
         }
         return true;

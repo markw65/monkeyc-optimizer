@@ -1,4 +1,5 @@
-import { getSuperClasses, hasProperty } from "../api";
+import { hasProperty } from "../api";
+import { isSubclassOf } from "../class-utils";
 import { unhandledType } from "../data-flow";
 import { every, some } from "../util";
 import { tupleForEach } from "./array-type";
@@ -171,13 +172,7 @@ function subtypeOfValue(pair: ValuePairs) {
       const asd = pair.avalue;
       const bsd = pair.bvalue;
       return every(asd, (sna) => {
-        const superA = getSuperClasses(sna);
-        return some(bsd, (snb) => {
-          if (sna === snb || (superA && superA.has(snb))) {
-            return true;
-          }
-          return false;
-        });
+        return some(bsd, (snb) => sna === snb || isSubclassOf(sna, snb));
       });
     }
 
