@@ -2,6 +2,10 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.10
+
+- Fix device specific declarations for enums
+
 ### 1.2.9
 
 - Fix a bug handling `catch (ex instanceof Foo)` where the type of ex would still be unknown in the catch block
