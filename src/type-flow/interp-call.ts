@@ -31,7 +31,7 @@ import {
 } from "./interp";
 import { intersection } from "./intersection-type";
 import { subtypeOf } from "./sub-type";
-import { findObjectDeclsByProperty } from "./type-flow-util";
+import { findObjectDeclsByProperty, typeCheckNode } from "./type-flow-util";
 import {
   ExactOrUnion,
   TypeTag,
@@ -127,7 +127,6 @@ export function checkCallArgs(
     callees,
     (result, cur) => {
       const curDiags: Array<DiagInfo> = [];
-      const checker = istate.typeChecker;
       let argTypes: ExactOrUnion[] | null = null;
       let returnType: ExactOrUnion | null = null;
       let effects = true;
@@ -158,7 +157,7 @@ export function checkCallArgs(
       }
       if (effects) result.embeddedEffects = true;
       const needsCheck =
-        checker && (cur === callees || !isOverride(cur, callees));
+        istate.typeChecker && (cur === callees || !isOverride(cur, callees));
       const expectedArgs = (argTypes || cur.node.params).length;
       if (args.length !== expectedArgs) {
         if (needsCheck) {
@@ -181,7 +180,7 @@ export function checkCallArgs(
             if (param?.type !== "BinaryExpression") return;
             paramType = typeFromTypespec(istate.state, param.right, cur.stack);
           }
-          if (checker(arg, paramType)) {
+          if (typeCheckNode(istate, arg, paramType, node.arguments[i])) {
             if (
               istate.state.config?.extraReferenceTypeChecks !== false &&
               effects &&

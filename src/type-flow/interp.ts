@@ -36,6 +36,7 @@ import { subtypeOf } from "./sub-type";
 import {
   findObjectDeclsByProperty,
   resolveDottedMember,
+  typeCheckNode,
 } from "./type-flow-util";
 import {
   EnumTagsConst,
@@ -1161,7 +1162,7 @@ export function evaluateNode(istate: InterpState, node: mctree.Node) {
         const constraint = getLhsConstraint(istate, node.left);
         const actual = istate.stack[istate.stack.length - 1].value;
         if (constraint) {
-          if (istate.typeChecker(actual, constraint)) {
+          if (typeCheckNode(istate, actual, constraint, node.right)) {
             if (istate.state.config?.extraReferenceTypeChecks !== false) {
               extraReferenceTypeChecks(
                 istate,
@@ -1270,7 +1271,7 @@ export function evaluateNode(istate: InterpState, node: mctree.Node) {
           const top = istate.state.top().sn;
           if (top.type !== "BlockStatement") {
             const declType = typeFromTypespec(istate.state, node.id.right);
-            if (!istate.typeChecker(init.value, declType)) {
+            if (!typeCheckNode(istate, init.value, declType, node.init)) {
               diagnostic(
                 istate.state,
                 node,
@@ -1310,7 +1311,9 @@ export function evaluateNode(istate: InterpState, node: mctree.Node) {
             root.stack
           );
           if (value) {
-            if (istate.typeChecker(value.value, returnType)) {
+            if (
+              typeCheckNode(istate, value.value, returnType, node.argument!)
+            ) {
               if (istate.state.config?.extraReferenceTypeChecks !== false) {
                 extraReferenceTypeChecks(
                   istate,

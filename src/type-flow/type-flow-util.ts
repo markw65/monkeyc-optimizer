@@ -30,12 +30,50 @@ import {
   ExactOrUnion,
   TypeTag,
   getStateNodeDeclsWithExactFromType,
+  isExact,
+  typeFromObjectLiteralKey,
   typeFromTypeStateNodes,
 } from "./types";
 import { unionInto } from "./union-type";
 import { isSubclassOf, isSuperclassOf } from "../class-utils";
+import { couldBe } from "./could-be";
 
 export { TypeFlowBlock };
+
+export function typeCheckNode(
+  istate: InterpState,
+  actual: ExactOrUnion,
+  expected: ExactOrUnion,
+  node: mctree.Expression
+) {
+  if (!istate.typeChecker || istate.typeChecker(actual, expected)) {
+    return true;
+  }
+  if (
+    istate.typeChecker === couldBe ||
+    (node.type !== "ObjectExpression" && node.type !== "ArrayExpression") ||
+    !isExact(actual) ||
+    actual.value == null
+  ) {
+    return false;
+  }
+  if (actual.type === TypeTag.Dictionary && !actual.value.value) {
+    const key = { type: TypeTag.Never };
+    const value = { type: TypeTag.Never };
+    actual.value.forEach((v, k) => {
+      unionInto(value, v);
+      unionInto(key, typeFromObjectLiteralKey(k));
+    });
+    actual = { type: TypeTag.Dictionary, value: { key, value } };
+  } else if (actual.type === TypeTag.Array && Array.isArray(actual.value)) {
+    const value = { type: TypeTag.Never };
+    actual.value.forEach((v) => unionInto(value, v));
+    actual = { type: TypeTag.Array, value };
+  } else {
+    return false;
+  }
+  return istate.typeChecker(actual, expected);
+}
 
 export function isTypeStateKey(decl: EventDecl): decl is TypeStateKey {
   return (
