@@ -236,8 +236,8 @@ function getArgSafety(
             } else {
               const callees =
                 node.type === "CallExpression"
-                  ? findCallees(results)
-                  : findCalleesForNew(results);
+                  ? findCallees(state, results)
+                  : findCalleesForNew(state, results);
               if (callees) {
                 callees.forEach((callee) => callsSeen.add(callee));
               }

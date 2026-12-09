@@ -38,7 +38,7 @@ export function optimizeFunction(
   state: ProgramStateAnalysis,
   func: FunctionStateNode
 ) {
-  const istate = buildTypeInfo(state, func, true);
+  const istate = buildTypeInfo(state, func, func.node, true);
   if (!istate) return;
 
   evaluate(
@@ -424,7 +424,7 @@ export function beforeEvaluate(
       break;
     }
     case "BlockStatement": {
-      for (let i = node.body.length; i--; ) {
+      for (let i = node.body.length; i--;) {
         const stmt = node.body[i];
         if (stmt.type === "VariableDeclaration" && !stmt.declarations.length) {
           node.body.splice(i, 1);
@@ -438,7 +438,7 @@ export function beforeEvaluate(
       break;
     }
     case "SequenceExpression": {
-      for (let i = node.expressions.length; i--; ) {
+      for (let i = node.expressions.length; i--;) {
         const expr = node.expressions[i];
         if (expr.type === "Literal") {
           istate.stack.splice(i - node.expressions.length, 1);

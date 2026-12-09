@@ -151,6 +151,7 @@ class LocalState<T extends EventConstraint<T>> {
 export function buildReducedGraph<T extends EventConstraint<T>>(
   state: ProgramStateAnalysis,
   root: RootStateNode,
+  rootNode: NonNullable<RootStateNode["node"]>,
   refsForUpdate: boolean,
   notice: (
     node: mctree.Node,
@@ -162,10 +163,7 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
   const { stack, pre, post } = state;
   const localState = new LocalState<T>();
   const ret = localState.curBlock;
-  const processOne = (
-    rootNode: NonNullable<RootStateNode["node"]>,
-    rootStack: ProgramStateStack
-  ) => {
+  const processOne = (rootStack: ProgramStateStack) => {
     localState.push(rootNode);
     state.stack = [...rootStack];
     const stmtStack: mctree.Node[] = [rootNode];
@@ -652,13 +650,11 @@ export function buildReducedGraph<T extends EventConstraint<T>>(
   };
 
   try {
-    if (root.nodes) {
-      root.nodes.forEach((rootStack, rootNode) =>
-        processOne(rootNode, rootStack)
-      );
-    } else {
-      processOne(root.node!, root.stack!);
-    }
+    const stack = root.nodes
+      ? root.nodes.get(rootNode as mctree.Program)
+      : root.stack;
+    if (!stack) throw new Error("Missing stack for ${root.fullName}");
+    processOne(stack);
     return ret;
   } finally {
     state.pre = pre;

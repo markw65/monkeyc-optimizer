@@ -256,6 +256,7 @@ export function unhandledType(node: never): never {
 export function buildDataFlowGraph(
   state: ProgramStateAnalysis,
   root: RootStateNode,
+  rootNode: NonNullable<RootStateNode["node"]>,
   wantsLiteral: (literal: mctree.Literal) => boolean,
   trackInsertionPoints: boolean,
   wantsAllRefs: boolean
@@ -386,6 +387,7 @@ export function buildDataFlowGraph(
     graph: buildReducedGraph<Event>(
       state,
       root,
+      rootNode,
       wantsAllRefs,
       (node, stmt, mayThrow, getContainedEvents): Event | Event[] | null => {
         if (mayThrow === 1) {
@@ -635,7 +637,7 @@ export function buildDataFlowGraph(
           }
           case "NewExpression": {
             const [, results] = state.lookup(node.callee);
-            const callees = results ? findCalleesForNew(results) : null;
+            const callees = results ? findCalleesForNew(state, results) : null;
             if (trackInsertionPoints) {
               if (
                 callees &&
@@ -680,7 +682,7 @@ export function buildDataFlowGraph(
             }
             const [, results] = state.lookupNonlocal(node.callee);
             const callees = results
-              ? findCallees(results)
+              ? findCallees(state, results)
               : findCalleesByNode(state, node.callee);
             if (trackInsertionPoints) {
               if (

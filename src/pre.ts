@@ -165,6 +165,7 @@ function buildPREGraph(
   const result = buildDataFlowGraph(
     state,
     func,
+    func.node,
     (literal) =>
       !state.config?.preSkipLiterals && refCost(literal, cm) > cm.localRef,
     true,

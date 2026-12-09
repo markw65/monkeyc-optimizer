@@ -233,6 +233,7 @@ export type ProgramState = {
   inlineDiagnostics?: Record<string, Diagnostic[]>;
   enumMap?: Map<mctree.EnumStringMember, EnumStateNode>;
   productInfo?: ProductInfo;
+  productMask?: bigint;
 };
 export type Finalized<T, Keys extends keyof T> = T & {
   [key in Keys]-?: NonNullable<T[key]>;

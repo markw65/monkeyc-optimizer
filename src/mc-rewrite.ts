@@ -8,6 +8,7 @@ import {
   formatAstLongLines,
   getApiFunctionInfo,
   getApiMapping,
+  getProductFullMask,
   hasProperty,
   isLookupCandidate,
   isStateNode,
@@ -380,10 +381,13 @@ export async function analyze(
 ): Promise<ProgramStateAnalysis> {
   let hasTests: boolean;
   let markApi = true;
+  const productMask =
+    productInfo && getProductFullMask(productInfo.productMap.size);
   const preState: ProgramState = {
     fnMap,
     config,
     productInfo,
+    productMask,
     allFunctions: {},
     allClasses: [],
     nestedClasses: {},
@@ -1054,7 +1058,12 @@ async function optimizeMonkeyCHelper(
               attr.argument.name === "noConstProp"
           )
             ? null
-            : buildTypeInfo(this, this.currentFunction, true);
+            : buildTypeInfo(
+                this,
+                this.currentFunction,
+                this.currentFunction.node,
+                true
+              );
         if (is) {
           /*
            * istate contains a copy of state, but we need the real
@@ -1273,7 +1282,10 @@ async function optimizeMonkeyCHelper(
         if (this.currentFunction) {
           const [, results] = this.lookup(node.callee);
           if (results) {
-            recordCalledFuncs(this.currentFunction, findCalleesForNew(results));
+            recordCalledFuncs(
+              this.currentFunction,
+              findCalleesForNew(this, results)
+            );
           } else {
             recordModifiedUnknown(this.currentFunction);
           }
@@ -1804,7 +1816,7 @@ function optimizeCall(
 ) {
   const state = istate.state as ProgramStateOptimizer;
   const [name, results] = state.lookupNonlocal(node.callee);
-  const callees = results ? findCallees(results) : null;
+  const callees = results ? findCallees(state, results) : null;
   if (!callees || !callees.length) {
     const n =
       name ||

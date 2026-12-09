@@ -11,16 +11,17 @@ import {
 import { isExpression, traverseAst } from "../ast";
 import { RootStateNode } from "../control-flow";
 import { unhandledType } from "../data-flow";
+import { findCalleesForNew } from "../function-info";
 import {
   ClassStateNode,
   DiagnosticType,
-  FunctionStateNode,
   ProgramStateAnalysis,
   StateNodeAttributes,
 } from "../optimizer-types";
-import { every, forEach, map } from "../util";
+import { every, forEach } from "../util";
 import { ArrayTypeData, restrictArrayData, tupleMap } from "./array-type";
 import { couldBe } from "./could-be";
+import { inferenceType } from "./inference-type";
 import {
   OpMatch,
   evaluateBinaryTypes,
@@ -67,7 +68,6 @@ import {
   typeFromTypespec,
 } from "./types";
 import { clearValuesUnder, unionInto } from "./union-type";
-import { inferenceType } from "./inference-type";
 
 export type TypeMap = Map<mctree.Node, ExactOrUnion>;
 
@@ -1222,15 +1222,11 @@ export function evaluateNode(istate: InterpState, node: mctree.Node) {
       if (isExact(klass.value) && klass.value.type === TypeTag.Class) {
         obj.value = { klass: klass.value };
         if (istate.checkTypes && klass.value.value) {
-          const callees = map(
-            klass.value.value,
-            (klass) => klass.decls?.initialize
-          )
-            .flat()
-            .filter(
-              (result): result is FunctionStateNode =>
-                result?.type === "FunctionDeclaration"
-            );
+          const results = Array.isArray(klass.value.value)
+            ? klass.value.value
+            : [klass.value.value];
+          const callees = findCalleesForNew(state, [{ parent: null, results }]);
+
           if (callees.length) {
             checkCallArgs(
               istate,

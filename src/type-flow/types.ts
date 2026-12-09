@@ -396,6 +396,12 @@ export function typeFromTypeStateNode(
   sn: StateNodeDecl,
   classVsObj?: boolean
 ): ExactOrUnion {
+  if (isStateNode(sn) && sn.productMask != null) {
+    const productMask = state.top().productMask;
+    if (productMask != null && !(productMask & sn.productMask)) {
+      return { type: TypeTag.Never };
+    }
+  }
   switch (sn.type) {
     case "ClassDeclaration": {
       switch (sn.fullName) {

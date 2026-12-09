@@ -11,8 +11,9 @@ import {
   evaluate,
 } from "./interp";
 import { subtypeOf } from "./sub-type";
-import { display } from "./types";
+import { cloneType, display } from "./types";
 import { log } from "../logger";
+import { unionInto } from "./union-type";
 
 export async function analyze_module_types(state: ProgramStateAnalysis) {
   if (
@@ -36,14 +37,17 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
   const modulesSet = new Set<RootStateNode>(rootList);
 
   const typeMap: TypeMap = new Map();
-  const moduleMap = new Map<RootStateNode, InterpState>();
+  const moduleMap = new Map<RootStateNode["node"], InterpState>();
   const dependencies = new Map<RootStateNode, DependencyMap>();
-  for (const module of modulesSet) {
-    modulesSet.delete(module);
-    const istate = buildTypeInfo(state, module, false);
+
+  const processOne = async (
+    module: RootStateNode,
+    moduleNode: NonNullable<RootStateNode["node"]>
+  ) => {
+    const istate = buildTypeInfo(state, module, moduleNode, false);
     await log();
     if (istate?.typeMap) {
-      moduleMap.set(module, istate);
+      moduleMap.set(moduleNode, istate);
       istate.dependencies?.forEach((flags, other) => {
         if (other === module) return;
         const depMap = dependencies.get(other);
@@ -53,59 +57,92 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
           dependencies.set(other, new Map([[module, flags]]));
         }
       });
-      let changes = false;
-      let promise: Promise<unknown> | null = null;
-      istate.typeMap?.forEach((value, key) => {
-        const old = typeMap.get(key);
-        if (!old) {
-          changes = true;
-        } else if (!subtypeOf(value, old)) {
-          if (promise) return;
-          promise = formatAstLongLines(key).then((nodeStr) => {
-            throw new Error(
-              `New type for ${nodeStr} was not a subtype. Old: ${display(
-                old
-              )} vs New: ${display(value)}`
-            );
-          });
-        } else if (!changes && !subtypeOf(old, value)) {
-          changes = true;
-        }
-        typeMap.set(key, value);
-      });
-      promise && (await promise);
-      if (changes) {
-        const depMap = dependencies.get(module);
-        depMap?.forEach((flags, other) => {
-          if (flags & DependencyFlags.Type) {
-            modulesSet.add(other);
+    }
+    return istate?.typeMap;
+  };
+  const processModule = async (module: RootStateNode) => {
+    if (module.nodes) {
+      let moduleTypeMap: TypeMap | undefined;
+      for (const moduleNode of module.nodes.keys()) {
+        const nodeTypeMap = await processOne(module, moduleNode);
+        if (nodeTypeMap) {
+          if (!moduleTypeMap) {
+            moduleTypeMap = nodeTypeMap;
+          } else {
+            for (const [n, t] of nodeTypeMap) {
+              const old = moduleTypeMap.get(n);
+              if (!old) {
+                moduleTypeMap.set(n, cloneType(t));
+              } else {
+                unionInto(old, t);
+              }
+            }
           }
-        });
+        }
       }
+      return moduleTypeMap;
+    } else {
+      return await processOne(module, module.node!);
+    }
+  };
+  for (const module of modulesSet) {
+    modulesSet.delete(module);
+    const moduleTypeMap = await processModule(module);
+    let changes = false;
+    let promise: Promise<unknown> | null = null;
+    moduleTypeMap?.forEach((value, key) => {
+      const old = typeMap.get(key);
+      if (!old) {
+        changes = true;
+      } else if (!subtypeOf(value, old)) {
+        if (promise) return;
+        promise = formatAstLongLines(key).then((nodeStr) => {
+          throw new Error(
+            `New type for ${nodeStr} was not a subtype. Old: ${display(
+              old
+            )} vs New: ${display(value)}`
+          );
+        });
+      } else if (!changes && !subtypeOf(old, value)) {
+        changes = true;
+      }
+      typeMap.set(key, value);
+    });
+    promise && (await promise);
+    if (changes) {
+      const depMap = dependencies.get(module);
+      depMap?.forEach((flags, other) => {
+        if (flags & DependencyFlags.Type) {
+          modulesSet.add(other);
+        }
+      });
     }
   }
 
-  rootList.push(...Object.values(state.allFunctions).flat());
-  for (const root of rootList) {
-    const istate = moduleMap.get(root) ?? buildTypeInfo(state, root, false);
+  const evaluateOne = (
+    root: RootStateNode,
+    node: NonNullable<RootStateNode["node"]>
+  ) => {
+    const istate =
+      moduleMap.get(node) ?? buildTypeInfo(state, root, node, false);
     if (istate) {
       istate.typeChecker = typeChecker;
       istate.checkTypes = checkTypes;
-      if (root.nodes) {
-        const saved = istate.state.stack;
-        root.nodes.forEach((stack, node) => {
-          istate.state.stack = stack.slice();
-          pushRootNode(istate.state, istate.state.stack, root);
-          evaluate(istate, node);
-          popRootNode(istate.state.stack, root);
-        });
-        istate.state.stack = saved;
-      } else {
-        pushRootNode(istate.state, istate.state.stack, root);
-        evaluate(istate, root.node!);
-        popRootNode(istate.state.stack, root);
-      }
+      const saved = istate.state.stack;
+      istate.state.stack = pushRootNode(istate.state, root, node);
+      evaluate(istate, node);
+      popRootNode(istate.state.stack, root, node);
+      istate.state.stack = saved;
       istate.typeMap?.forEach((value, key) => typeMap.set(key, value));
+    }
+  };
+
+  rootList.push(...Object.values(state.allFunctions).flat());
+  for (const root of rootList) {
+    if (root.nodes) {
+      root.nodes.keys().forEach((node) => evaluateOne(root, node));
+    } else {
+      evaluateOne(root, root.node!);
     }
   }
   return typeMap;

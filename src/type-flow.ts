@@ -143,12 +143,20 @@ function loggingEnabledFor(env: string, root: RootStateNode) {
 export function buildTypeInfo(
   state: ProgramStateAnalysis,
   root: RootStateNode,
+  rootNode: NonNullable<RootStateNode["node"]>,
   optimizeEquivalencies: boolean
 ) {
   if (!root.node?.body || !root.stack) return;
   const logThisRun = logging && loggingEnabledFor("TYPEFLOW_FUNC", root);
   while (true) {
-    const { graph } = buildDataFlowGraph(state, root, () => false, false, true);
+    const { graph } = buildDataFlowGraph(
+      state,
+      root,
+      rootNode,
+      () => false,
+      false,
+      true
+    );
     let copyPropStores: CopyPropStores | undefined;
     if (optimizeEquivalencies && root.type === "FunctionDeclaration") {
       const result = eliminateDeadStores(state, root, graph, logThisRun);
@@ -163,8 +171,7 @@ export function buildTypeInfo(
         copyPropStores = result.copyPropStores;
       }
     }
-    const stack = root.stack.slice();
-    pushRootNode(state, stack, root);
+    const stack = pushRootNode(state, root, rootNode);
     const { istate, redo } = propagateTypes(
       { ...state, stack },
       root,
@@ -173,7 +180,7 @@ export function buildTypeInfo(
       copyPropStores,
       logThisRun
     );
-    popRootNode(stack, root);
+    popRootNode(stack, root, rootNode);
 
     if (!redo) {
       return istate;
@@ -190,6 +197,7 @@ export function buildConflictGraph(
   const { graph, identifiers } = buildDataFlowGraph(
     state,
     func,
+    func.node,
     () => false,
     false,
     true

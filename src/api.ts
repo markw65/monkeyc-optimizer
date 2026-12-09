@@ -117,31 +117,63 @@ export function getStateNodesForName(
   return filtered.length ? filtered : null;
 }
 
+function initProgramNode(state: ProgramStateLive, node: mctree.Program) {
+  if (state.stack.length !== 1) {
+    throw new Error("Unexpected stack length for Program node");
+  }
+  if (state.productInfo) {
+    const source = node.loc?.source;
+    const productMask =
+      (source && state.fnMap?.[source]?.productMask) || state.productMask;
+    state.stack[0].productMask = productMask;
+    state.stack[0].sn.productMask = productMask;
+  }
+  state.stack[0].sn.node = node;
+}
+
 export function pushRootNode(
   state: ProgramStateAnalysis,
-  stack: ProgramStateStack,
-  root: RootStateNode
+  root: RootStateNode,
+  rootNode: RootStateNode["node"]
 ) {
-  if (root.type === "Program") return;
+  if (root.type === "Program") {
+    initProgramNode(state, rootNode as mctree.Program);
+    return state.stack.slice();
+  }
+  const stack = (
+    root.nodes ? root.nodes.get(rootNode as mctree.Program) : root.stack
+  )?.slice();
+  if (!stack) throw new Error("Missing stack for ${root.fullName}");
+
+  const top = stack?.at(-1);
   const sn =
-    root.stack
-      ?.at(-1)
-      ?.sn?.decls?.[root.name]?.find(
-        (sn): sn is RootStateNode =>
-          sn.type === root.type && (root.nodes != null || sn.node === root.node)
-      ) ?? state.nestedClasses[root.name]?.find((d) => d.node === root.node);
+    top?.sn?.decls?.[root.name]?.find(
+      (sn): sn is RootStateNode =>
+        sn.type === root.type && (root.nodes != null || sn.node === root.node)
+    ) ?? state.nestedClasses[root.name]?.find((d) => d.node === root.node);
   if (!sn) {
     throw new Error(`Invalid stack for node ${root.fullName}`);
   }
   if (root.nodes) {
-    sn.node = root.node;
+    sn.node = rootNode;
   }
-  stack.push({ sn });
+  const parentMask = top?.productMask;
+  const productMask =
+    parentMask != null
+      ? computeProductMask(root.node, state.productInfo?.excludeMap, parentMask)
+      : undefined;
+
+  stack.push({ sn, productMask });
+  return stack;
 }
 
-export function popRootNode(stack: ProgramStateStack, root: RootStateNode) {
+export function popRootNode(
+  stack: ProgramStateStack,
+  root: RootStateNode,
+  rootNode: RootStateNode["node"]
+) {
   if (root.type === "Program") return;
-  if (stack.at(-1)?.sn.node !== root.node) {
+  if (stack.at(-1)?.sn.node !== rootNode) {
     throw new Error(`Invalid stack for node ${root.fullName}`);
   }
   stack.pop();
@@ -725,11 +757,11 @@ function lookup(
     ignoreImports
   );
   if (!results[1]) return results;
-  if (stack[0].productMask != null) {
+  if (state.productMask != null) {
     for (let i = stack.length; ;) {
-      const pm = stack[--i].sn.productMask;
+      const pm = stack[--i].productMask;
       if (pm != null) {
-        if (pm !== stack[0].productMask) {
+        if (pm !== state.productMask) {
           results[1] = results[1].filter((ld) => {
             ld.results = ld.results.filter((sn) => {
               if (!isStateNode(sn)) {
@@ -932,17 +964,7 @@ function stateFuncs() {
               case "AttributeList":
                 return [];
               case "Program":
-                if (this.stack.length !== 1) {
-                  throw new Error("Unexpected stack length for Program node");
-                }
-                if (this.productInfo) {
-                  const productMask = getProductFullMask(
-                    this.productInfo.productMap.size
-                  );
-                  this.stack[0].productMask = productMask;
-                  this.stack[0].sn.productMask = productMask;
-                }
-                this.stack[0].sn.node = node;
+                initProgramNode(this, node);
                 if (
                   this.rezAst !== node &&
                   !this.stack[0].sn.nodes?.has(node) &&

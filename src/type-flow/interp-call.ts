@@ -50,6 +50,8 @@ import {
   typeFromTypespec,
 } from "./types";
 import { union, unionInto } from "./union-type";
+import { couldBe } from "./could-be";
+import { cleanTypeForProducts } from "./type-cleanup";
 export function evaluateCall(
   istate: InterpState,
   node: mctree.CallExpression,
@@ -116,6 +118,38 @@ type DiagInfo =
   | [mctree.Node, string]
   | [mctree.Node, string, { uri: string; message: string }];
 
+function typeCheckNodeUnderProductMasks(
+  istate: InterpState,
+  actual: ExactOrUnion,
+  expected: ExactOrUnion,
+  node: mctree.Expression,
+  func: FunctionStateNode
+) {
+  if (typeCheckNode(istate, actual, expected, node)) return true;
+  if (istate.state.productInfo == null || istate.typeChecker === couldBe) {
+    return false;
+  }
+  const funcMask = func.productMask;
+  const ourMask = istate.state.top().productMask;
+  if (funcMask == null || ourMask == null || (funcMask & ourMask) === ourMask) {
+    return false;
+  }
+  // the callee is not defined for every product that the caller is. So the
+  // caller might see two potential definitions for a type (eg `(:foo)class C{}`
+  // and `(:bar)class C{}`) while the callee only sees one (eg `(:foo)class
+  // C{}`). If the caller tries to pass `new C()` to the callee, the typecheck
+  // will fail because the callee can't handle one of the apparently possible
+  // types for C. But if the caller is calling the callee, then that type
+  // doesn't exist. So we need to remove any types that aren't in the
+  // intersection of supported products, and try again.
+  //
+  // Strictly, we should have cleaned out the types first - but most of the time
+  // its not necessary, so we only do it when the naive type check fails.
+  const cleanedType = cleanTypeForProducts(actual, funcMask);
+  if (!cleanedType) return false;
+  return typeCheckNode(istate, cleanedType, expected, node);
+}
+
 export function checkCallArgs(
   istate: InterpState,
   node: mctree.CallExpression,
@@ -180,7 +214,15 @@ export function checkCallArgs(
             if (param?.type !== "BinaryExpression") return;
             paramType = typeFromTypespec(istate.state, param.right, cur.stack);
           }
-          if (typeCheckNode(istate, arg, paramType, node.arguments[i])) {
+          if (
+            typeCheckNodeUnderProductMasks(
+              istate,
+              arg,
+              paramType,
+              node.arguments[i],
+              cur
+            )
+          ) {
             if (
               istate.state.config?.extraReferenceTypeChecks !== false &&
               effects &&

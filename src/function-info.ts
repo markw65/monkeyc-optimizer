@@ -132,20 +132,38 @@ export function functionMayModify(
   return true;
 }
 
-export function findCallees(lookupDefs: LookupDefinition[]) {
+export function filterFunctionDecls(
+  state: ProgramStateAnalysis,
+  decls: (StateNodeDecl | null)[] | null | undefined
+) {
+  if (!decls) return null;
+  const productMask = state.top().productMask;
+  const result = decls.filter((decl): decl is FunctionStateNode =>
+    decl
+      ? decl.type === "FunctionDeclaration" &&
+        (productMask == null ||
+          decl.productMask == null ||
+          (productMask & decl.productMask) !== 0n)
+      : false
+  );
+  return result.length ? result : null;
+}
+
+export function findCallees(
+  state: ProgramStateAnalysis,
+  lookupDefs: LookupDefinition[]
+) {
   const decls = lookupDefs.reduce<StateNodeDecl[] | null>(
     (decls, r) => (decls ? decls.concat(r.results) : r.results),
     null
   );
-  return (
-    decls &&
-    decls.filter((decl): decl is FunctionStateNode =>
-      decl ? decl.type === "FunctionDeclaration" : false
-    )
-  );
+  return filterFunctionDecls(state, decls);
 }
 
-export function findCalleesForNew(lookupDefs: LookupDefinition[]) {
+export function findCalleesForNew(
+  state: ProgramStateAnalysis,
+  lookupDefs: LookupDefinition[]
+) {
   const initializer = (decl: ClassStateNode): StateNodeDecl[] | null => {
     if (hasProperty(decl.decls, "initialize")) {
       return decl.decls["initialize"];
@@ -162,15 +180,17 @@ export function findCalleesForNew(lookupDefs: LookupDefinition[]) {
     }
     return null;
   };
-  return lookupDefs.flatMap((r) =>
-    r.results
-      .filter(
-        (decl): decl is ClassStateNode => decl.type === "ClassDeclaration"
+  return (
+    filterFunctionDecls(
+      state,
+      lookupDefs.flatMap((r) =>
+        r.results
+          .filter(
+            (decl): decl is ClassStateNode => decl.type === "ClassDeclaration"
+          )
+          .flatMap(initializer)
       )
-      .flatMap(initializer)
-      .filter((decl): decl is FunctionStateNode =>
-        decl ? decl.type === "FunctionDeclaration" : false
-      )
+    ) ?? []
   );
 }
 
@@ -186,6 +206,8 @@ export function findCalleesByNode(
         : null;
   if (!name) return null;
   return (
-    (hasProperty(state.allFunctions, name) && state.allFunctions[name]) || null
+    (hasProperty(state.allFunctions, name) &&
+      filterFunctionDecls(state, state.allFunctions[name])) ||
+    null
   );
 }
