@@ -2,6 +2,12 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.11
+
+- Fix yet more device specific analysis issues.
+- Be more permissive about the types of literal Arrays and Dictionaries.
+- Fix a bug that resulted in safe renames either being refused, or prompting for each change.
+
 ### 1.2.10
 
 - Fix device specific declarations for enums
