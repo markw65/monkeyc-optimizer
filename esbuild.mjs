@@ -24,7 +24,7 @@ const cjsConfig = async (sourcemap) => {
     bundle: false,
     platform: "node",
     outdir: `${cjsDir}`,
-    target: "node16.4",
+    target: "node18",
     format: "cjs",
     outExtension: { ".js": ".cjs" },
     plugins: [fixImportsPlugin],
@@ -134,7 +134,7 @@ runBuild([
     bundle: true,
     platform: "node",
     outdir: `${esmDir}`,
-    target: "node16.4",
+    target: "node18",
     external: [
       "@markw65/prettier-plugin-monkeyc",
       "prettier",
