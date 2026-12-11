@@ -500,6 +500,10 @@ export async function reportMissingSymbols(
     const checkTypes = config?.checkTypes?.toLowerCase() !== "off";
     const report = (ast: mctree.Program) =>
       visitReferences(state, ast, null, false, (node, results, error) => {
+        if (state.top().sn.productMask === 0n) {
+          // This function isn't included in any build, so ignore any errors
+          return;
+        }
         if (node.type === "BinaryExpression" && node.operator === "has") {
           // Its not an error to check whether a property exists...
           return undefined;
