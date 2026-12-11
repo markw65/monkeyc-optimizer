@@ -48,7 +48,11 @@ import { SingleTypeSpec } from "@markw65/prettier-plugin-monkeyc/build/estree-ty
 
 export { visitReferences, visitorNode } from "./visitor";
 export { hasProperty, traverseAst, visit_resources };
-export { getClassListFromMask } from "./class-utils";
+export {
+  getClassListFromMask,
+  isSubclassOf,
+  isSuperclassOf,
+} from "./class-utils";
 
 export function parseSdkVersion(version: string | undefined): number {
   if (!version) return 0;
@@ -608,7 +612,29 @@ function lookupHelper(
 
         const results = checkOne(state, si, decls, node);
         if (results) {
-          return [name || node.name, [{ parent: si, results }]];
+          // A lookup in a Class Declaration might find something from a
+          // (somewhat) unrelated module scope. In that case use that scope
+          // as parent.
+          const parent =
+            (si.type === "ClassDeclaration" &&
+              results.reduce<null | false | StateNode>((p, r) => {
+                if (p === false || !isStateNode(r)) {
+                  return false;
+                }
+                const t = r.stack?.at(-1)?.sn;
+                if (
+                  !t ||
+                  (t.type !== "Program" && t.type !== "ModuleDeclaration")
+                ) {
+                  return false;
+                }
+                if (p != null && t !== p) {
+                  return false;
+                }
+                return t;
+              }, null)) ||
+            si;
+          return [name || node.name, [{ parent, results }]];
         } else if (results === false) {
           break;
         }
