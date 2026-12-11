@@ -35,9 +35,9 @@ export const githubProjects: RemoteProject[] = [
     },
     test: true,
   }, */
-  "https://bitbucket.org/mike_polatoglou/moonphase",
+  "https://github.com/mc-tests/moonphase.git",
   "https://bitbucket.org/obagot/connectiq-hict",
-  "https://bitbucket.org/villagehymn/marklaying",
+  "https://github.com/mc-tests/marklaying.git",
   { root: "https://github.com/30Wedge/SwagginNumerals", test: true },
   { root: "https://github.com/4ch1m/HueCIQ", test: true },
   "https://github.com/DeCaPa/MyBigDate",
