@@ -1633,7 +1633,7 @@ function maybeCalled(
   }
 
   if (hasProperty(state.calledFunctions, func.id.name)) {
-    return state.calledFunctions[func.id.name].find((f) => f === func) !== null;
+    return state.calledFunctions[func.id.name].find((f) => f === func) != null;
   }
 
   return false;
