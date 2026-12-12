@@ -266,7 +266,7 @@ export function variableDeclarationName(
 type DeclKind = "decls" | "type_decls";
 
 function stateNodeAttrs(attrs: mctree.FunctionDeclaration["attrs"]) {
-  let flags =
+  const flags =
     attrs && attrs.access
       ? attrs.access.reduce((cur, attr) => {
           switch (attr) {
@@ -285,19 +285,6 @@ function stateNodeAttrs(attrs: mctree.FunctionDeclaration["attrs"]) {
           }
         }, 0)
       : 0;
-
-  if (attrs && attrs.attributes && attrs.attributes.elements) {
-    const hasForceDce = attrs.attributes.elements.some((attr) => {
-      if (attr.type !== "UnaryExpression") return false;
-      if (attr.operator !== ":") return false;
-      if (attr.argument.type !== "Identifier") return false;
-      return attr.argument.name === "force_dce";
-    });
-
-    if (hasForceDce) {
-      flags |= StateNodeAttributes.FORCE_DCE;
-    }
-  }
 
   return flags;
 }

@@ -5,6 +5,7 @@ import {
   clearDiagnostics,
   collectNamespaces,
   diagnostic,
+  diagnosticHelper,
   formatAstLongLines,
   getApiFunctionInfo,
   getApiMapping,
@@ -28,6 +29,11 @@ import {
   withLocDeep,
   wrap,
 } from "./ast";
+import {
+  getClassListFromMask,
+  initClassMasks,
+  setClassDescendent,
+} from "./class-utils";
 import { unhandledType } from "./data-flow";
 import {
   findCallees,
@@ -42,7 +48,6 @@ import {
   inlinableSubExpression,
   inlineDiagnostic,
   inlineFunction,
-  reportFailedInlining,
   shouldInline,
   unused,
 } from "./inliner";
@@ -89,11 +94,6 @@ import {
 import { cleanupUnusedVars } from "./unused-exprs";
 import { AwaitedError, pushUnique } from "./util";
 import { renameIdentifier, renameVariable } from "./variable-renamer";
-import {
-  getClassListFromMask,
-  initClassMasks,
-  setClassDescendent,
-} from "./class-utils";
 
 /*
  * Map each name to the list of StateNodes that declare that
@@ -1448,6 +1448,7 @@ async function optimizeMonkeyCHelper(
     const post = state.post;
     try {
       delete state.pre;
+      delete state.keptInlineMessages;
       let changes = Changes.None as Changes;
       for (const f of Object.values(fnMap)) {
         state.post = function (node) {
@@ -1522,24 +1523,26 @@ async function optimizeMonkeyCHelper(
   await cleanupAll(state);
   config.checkCompilerLookupRules = checkLookupRules;
   await reportMissingSymbols(state, config);
-  Object.values(fnMap).forEach(
-    ({ ast }) => ast && reportFailedInlining(state, ast)
-  );
 
-  if (state.inlineDiagnostics) {
-    if (!state.diagnostics) {
-      state.diagnostics = state.inlineDiagnostics;
-    } else {
-      Object.entries(state.inlineDiagnostics).forEach(([key, diags]) => {
-        if (!hasProperty(state.diagnostics, key)) {
-          state.diagnostics![key] = diags;
-        } else {
-          state.diagnostics[key].push(...diags);
-        }
-      });
+  const mergeDiagnostics = (diags: typeof state.inlineDiagnostics) => {
+    if (diags) {
+      if (!state.diagnostics) {
+        state.diagnostics = diags;
+      } else {
+        Object.entries(diags).forEach(([key, diags]) => {
+          if (!hasProperty(state.diagnostics, key)) {
+            state.diagnostics![key] = diags;
+          } else {
+            state.diagnostics[key].push(...diags);
+          }
+        });
+      }
     }
-    delete state.inlineDiagnostics;
-  }
+  };
+  mergeDiagnostics(state.inlineDiagnostics);
+  delete state.inlineDiagnostics;
+  mergeDiagnostics(state.keptInlineMessages);
+  delete state.keptInlineMessages;
 
   const diagnostics: Record<string, Diagnostic[]> | undefined =
     state.diagnostics && (await resolveDiagnosticsMap(state.diagnostics));
@@ -1748,54 +1751,78 @@ function cleanup(
       }
       break;
     case "FunctionDeclaration": {
-      let hasForceDce = false;
-      if (node.id && node.id.name) {
-        const decls = state.allFunctions[node.id.name];
-        if (decls) {
-          const fnState = decls.find((d) => d.node === node);
-          if (fnState && fnState.attributes & StateNodeAttributes.FORCE_DCE) {
-            hasForceDce = true;
-          }
-        }
-      }
-
-      let keep = maybeCalled(state, node);
-
-      if (keep && hasForceDce) {
-        const isExplicitlyCalled =
-          hasProperty(state.calledFunctions, node.id.name) &&
-          state.calledFunctions[node.id.name].some((f) => f === node);
-
-        const isTest =
-          node.attrs &&
-          node.attrs.attributes &&
-          node.attrs.attributes.elements.some(
-            (attr) =>
+      if (!node.body) break;
+      const [hasForceDce, test, forceKeep, inline] =
+        node.attrs?.attributes?.elements.reduce(
+          (result, attr) => {
+            const tag =
               attr.type === "UnaryExpression" &&
               attr.argument.type === "Identifier" &&
-              attr.argument.name === "test"
+              attr.argument.name;
+            switch (tag) {
+              case "force_dce":
+                result[0] = true;
+                break;
+              case "test":
+                result[1] = true;
+                break;
+              case "keep":
+                result[2] = true;
+                break;
+              case "inline":
+                result[3] = true;
+                break;
+              default:
+                if (tag && tag.startsWith("inline_")) {
+                  const excludeAnnotations =
+                    node.loc?.source &&
+                    state.fnMap[node.loc?.source]?.excludeAnnotations;
+
+                  if (!hasProperty(excludeAnnotations, tag.substring(7))) {
+                    result[3] = true;
+                  }
+                }
+                break;
+            }
+            return result;
+          },
+          [false, false, false, false]
+        ) ?? [];
+
+      const isCalledDirectly =
+        hasProperty(state.calledFunctions, node.id.name) &&
+        state.calledFunctions[node.id.name].some((f) => f === node);
+      if (
+        forceKeep ||
+        test ||
+        isCalledDirectly ||
+        (maybeCalled(state, node) && !hasForceDce)
+      ) {
+        if (inline) {
+          if (!state.keptInlineMessages) {
+            state.keptInlineMessages = {};
+          }
+          const name = state.top()?.sn.fullName ?? node.id.name;
+          const reason = forceKeep
+            ? "it was marked (:keep)"
+            : test
+              ? "it was marked (:test)"
+              : isCalledDirectly
+                ? "it is called directly"
+                : hasProperty(state.exposed, node.id.name)
+                  ? "its symbol was referenced elsewhere"
+                  : "";
+          diagnosticHelper(
+            state.keptInlineMessages,
+            node,
+            `The inline function ${name} was not removed from the program${reason ? ` because ${reason}` : ""}`,
+            "INFO",
+            undefined
           );
-
-        if (node.body && !isTest && !isExplicitlyCalled) {
-          keep = false;
         }
+        break;
       }
-
-      if (!keep) {
-        if (
-          node.attrs &&
-          node.attrs.attributes &&
-          node.attrs.attributes.elements.some(
-            (attr) =>
-              attr.type === "UnaryExpression" && attr.argument.name === "keep"
-          )
-        ) {
-          break;
-        }
-
-        return false;
-      }
-      break;
+      return false;
     }
     case "ClassDeclaration":
     case "ModuleDeclaration":

@@ -1273,29 +1273,3 @@ function fixNodeScope(
   }
   return null;
 }
-
-export function reportFailedInlining(
-  state: ProgramStateAnalysis,
-  ast: mctree.Program
-) {
-  traverseAst(ast, (node: mctree.Node) => {
-    switch (node.type) {
-      case "FunctionDeclaration":
-        if (inlineRequestedNode(state, node)) {
-          if (!state.inlineDiagnostics) {
-            state.inlineDiagnostics = {};
-          }
-          diagnosticHelper(
-            state.inlineDiagnostics,
-            node,
-            `The inline function ${node.id.name} was not removed from the program`,
-            "INFO",
-            undefined
-          );
-        }
-        return false;
-      default:
-        return null;
-    }
-  });
-}

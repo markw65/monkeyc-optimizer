@@ -25,7 +25,6 @@ export const enum StateNodeAttributes {
   PROTECTED = 2,
   PRIVATE = 4,
   STATIC = 8,
-  FORCE_DCE = 16,
 }
 
 interface BaseStateNode {
@@ -231,6 +230,7 @@ export type ProgramState = {
   constants?: { [key: string]: mctree.Literal };
   diagnostics?: Record<string, PreDiagnostic[]>;
   inlineDiagnostics?: Record<string, Diagnostic[]>;
+  keptInlineMessages?: Record<string, Diagnostic[]>;
   enumMap?: Map<mctree.EnumStringMember, EnumStateNode>;
   productInfo?: ProductInfo;
   productMask?: bigint;
