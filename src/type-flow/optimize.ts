@@ -38,7 +38,7 @@ export function optimizeFunction(
   state: ProgramStateAnalysis,
   func: FunctionStateNode
 ) {
-  const istate = buildTypeInfo(state, func, func.node, true);
+  const { istate } = buildTypeInfo(state, func, func.node, true);
   if (!istate) return;
 
   evaluate(

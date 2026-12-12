@@ -1,4 +1,9 @@
-import { formatAstLongLines, popRootNode, pushRootNode } from "../api";
+import {
+  formatAstLongLines,
+  mergeDiagnostics,
+  popRootNode,
+  pushRootNode,
+} from "../api";
 import { RootStateNode } from "../control-flow";
 import { buildTypeInfo } from "../type-flow";
 import { ProgramStateAnalysis, ProgramStateNode } from "../optimizer-types";
@@ -29,6 +34,10 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
       : couldBeWeak;
   const checkTypes = state.config?.checkTypes || "WARNING";
 
+  const savedDiagnostics = state.diagnostics;
+  state.diagnostics = {};
+  const diagnosticMap = new Map<RootStateNode, typeof state.diagnostics>();
+
   const rootList: RootStateNode[] = [
     state.stack[0].sn as ProgramStateNode,
     ...state.allModules,
@@ -39,24 +48,27 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
   const typeMap: TypeMap = new Map();
   const moduleMap = new Map<RootStateNode["node"], InterpState>();
   const dependencies = new Map<RootStateNode, DependencyMap>();
+  const updateDeps = (istate: InterpState, module: RootStateNode) => {
+    istate.dependencies?.forEach((flags, other) => {
+      if (other === module) return;
+      const depMap = dependencies.get(other);
+      if (depMap) {
+        depMap.set(module, (depMap.get(module) ?? 0) | flags);
+      } else {
+        dependencies.set(other, new Map([[module, flags]]));
+      }
+    });
+  };
 
   const processOne = async (
     module: RootStateNode,
     moduleNode: NonNullable<RootStateNode["node"]>
   ) => {
-    const istate = buildTypeInfo(state, module, moduleNode, false);
+    const { istate } = buildTypeInfo(state, module, moduleNode, false);
     await log();
     if (istate?.typeMap) {
       moduleMap.set(moduleNode, istate);
-      istate.dependencies?.forEach((flags, other) => {
-        if (other === module) return;
-        const depMap = dependencies.get(other);
-        if (depMap) {
-          depMap.set(module, (depMap.get(module) ?? 0) | flags);
-        } else {
-          dependencies.set(other, new Map([[module, flags]]));
-        }
-      });
+      updateDeps(istate, module);
     }
     return istate?.typeMap;
   };
@@ -87,7 +99,15 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
   };
   for (const module of modulesSet) {
     modulesSet.delete(module);
+    diagnosticMap.delete(module);
+    // buildTypeInfo creates a cloned state for its own use, so pre-set diagnostics here.
+    state.diagnostics = {};
     const moduleTypeMap = await processModule(module);
+    // use for loop to avoid adding empty diagnostics to the map
+    for (const _key in state.diagnostics) {
+      diagnosticMap.set(module, state.diagnostics);
+      break;
+    }
     let changes = false;
     let promise: Promise<unknown> | null = null;
     moduleTypeMap?.forEach((value, key) => {
@@ -123,8 +143,10 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
     root: RootStateNode,
     node: NonNullable<RootStateNode["node"]>
   ) => {
-    const istate =
-      moduleMap.get(node) ?? buildTypeInfo(state, root, node, false);
+    const is = moduleMap.get(node);
+    const { istate, funcInfoChanged } = is
+      ? { istate: is, funcInfoChanged: false }
+      : buildTypeInfo(state, root, node, false);
     if (istate) {
       istate.typeChecker = typeChecker;
       istate.checkTypes = checkTypes;
@@ -134,16 +156,40 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
       popRootNode(istate.state.stack, root, node);
       istate.state.stack = saved;
       istate.typeMap?.forEach((value, key) => typeMap.set(key, value));
+      updateDeps(istate, root);
     }
+    return funcInfoChanged;
   };
 
   rootList.push(...Object.values(state.allFunctions).flat());
-  for (const root of rootList) {
-    if (root.nodes) {
-      root.nodes.keys().forEach((node) => evaluateOne(root, node));
-    } else {
-      evaluateOne(root, root.node!);
+  const allModules = new Set(rootList);
+  for (const root of allModules) {
+    allModules.delete(root);
+    diagnosticMap.delete(root);
+    // evaluateOne creates a cloned state, so we need to ensure that
+    // state.diagnostics has been set
+    state.diagnostics = {};
+    const changes = root.nodes
+      ? root.nodes
+          .keys()
+          .reduce((changes, node) => evaluateOne(root, node) || changes, false)
+      : evaluateOne(root, root.node!);
+    // use a for loop to avoid adding empty maps to diagnosticMap
+    for (const _key in state.diagnostics) {
+      diagnosticMap.set(root, state.diagnostics);
+      break;
+    }
+    if (changes) {
+      const depMap = dependencies.get(root);
+      depMap?.forEach((flags, other) => {
+        if (flags & DependencyFlags.Info) {
+          allModules.add(other);
+        }
+      });
     }
   }
+
+  state.diagnostics = savedDiagnostics;
+  diagnosticMap.forEach((diagnostics) => mergeDiagnostics(state, diagnostics));
   return typeMap;
 }

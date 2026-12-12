@@ -456,6 +456,7 @@ export async function getFnMapAnalysis(
     true,
     productInfo
   );
+  state.analysisOnly = true;
   if (Object.values(fnMap).every(({ ast }) => ast != null)) {
     reportMissingSymbols(state, options);
   }

@@ -1,12 +1,12 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import { hasProperty } from "./ast";
 import {
-  VariableStateNode,
+  ClassStateNode,
   FunctionStateNode,
   LookupDefinition,
-  ClassStateNode,
-  StateNodeDecl,
   ProgramStateAnalysis,
+  StateNodeDecl,
+  VariableStateNode,
 } from "./optimizer-types";
 import { forEach } from "./util";
 import { isLocal } from "./api";
@@ -215,5 +215,58 @@ export function findCalleesByNode(
     (hasProperty(state.allFunctions, name) &&
       filterFunctionDecls(state, state.allFunctions[name])) ||
     null
+  );
+}
+
+export function updateFuncInfo(
+  state: ProgramStateAnalysis,
+  func: FunctionStateNode
+) {
+  const newInfo = func.next_info ?? false;
+  const oldInfo = func.info;
+  func.info = newInfo;
+  delete func.next_info;
+
+  if (oldInfo === undefined) {
+    return true;
+  }
+
+  if (newInfo === false) {
+    return oldInfo !== false;
+  }
+
+  if (oldInfo === false) {
+    if (state.analysisOnly) {
+      throw new Error(
+        `function ${func.fullName} was marked 'impure' after previously being marked as 'pure'`
+      );
+    }
+    func.info = false;
+    return true;
+  }
+
+  if (
+    oldInfo.callsExposed !== newInfo.callsExposed ||
+    oldInfo.modifiedUnknown !== newInfo.modifiedUnknown
+  ) {
+    return true;
+  }
+
+  const check = <T>(a: Set<T> | undefined, b: Set<T> | undefined) => {
+    if (!a?.size) return !!b?.size;
+    if (!b?.size) return true;
+    if (a.size !== b.size) return true;
+    for (const v of a) {
+      if (!b.has(v)) return true;
+    }
+    return false;
+  };
+
+  return (
+    check(oldInfo.modifiedDecls, newInfo.modifiedDecls) ||
+    check(oldInfo.calledFuncs, newInfo.calledFuncs) ||
+    // Don't include resolvedDecls, its just a cache
+    // check(oldInfo.resolvedDecls, newInfo.resolvedDecls) ||
+    check(oldInfo.modifiedNames, newInfo.modifiedNames)
   );
 }

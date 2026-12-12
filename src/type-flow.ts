@@ -33,6 +33,7 @@ import {
   recordModifiedDecl,
   recordModifiedName,
   recordModifiedUnknown,
+  updateFuncInfo,
 } from "./function-info";
 import { inlineRequested } from "./inliner";
 import {
@@ -145,8 +146,8 @@ export function buildTypeInfo(
   root: RootStateNode,
   rootNode: NonNullable<RootStateNode["node"]>,
   optimizeEquivalencies: boolean
-) {
-  if (!root.node?.body || !root.stack) return;
+): { istate?: InterpState; funcInfoChanged?: boolean } {
+  if (!root.node?.body || !root.stack) return {};
   const logThisRun = logging && loggingEnabledFor("TYPEFLOW_FUNC", root);
   while (true) {
     const { graph } = buildDataFlowGraph(
@@ -172,7 +173,7 @@ export function buildTypeInfo(
       }
     }
     const stack = pushRootNode(state, root, rootNode);
-    const { istate, redo } = propagateTypes(
+    const { istate, redo, funcInfoChanged } = propagateTypes(
       { ...state, stack },
       root,
       graph,
@@ -183,7 +184,7 @@ export function buildTypeInfo(
     popRootNode(stack, root, rootNode);
 
     if (!redo) {
-      return istate;
+      return { istate, funcInfoChanged };
     }
   }
 }
@@ -768,6 +769,7 @@ function propagateTypes(
   istate: InterpState;
   nodeEquivs: NodeEquivMap;
   redo: boolean;
+  funcInfoChanged: boolean;
 } {
   // We want to traverse the blocks in reverse post order, in
   // order to propagate the "availability" of the types.
@@ -1706,6 +1708,11 @@ function propagateTypes(
         modInterference(curState, event, true, (callees, calleeObj) => {
           if (rootFunc) {
             if (callees) {
+              forEach(callees, (callee) => {
+                const dep = dependencies.get(callee);
+                dependencies.set(callee, (dep ?? 0) | DependencyFlags.Info);
+              });
+
               recordCalledFuncs(rootFunc, callees);
             } else {
               recordModifiedUnknown(rootFunc);
@@ -2352,9 +2359,13 @@ function propagateTypes(
     }
   }
 
-  if (root.type === "FunctionDeclaration" && optimizeEquivalencies) {
+  let funcInfoChanged = false;
+  do {
+    if (!rootFunc) break;
+    funcInfoChanged = updateFuncInfo(state, rootFunc);
+    if (!optimizeEquivalencies) break;
     if (!nodeEquivs.size && !selfAssignments.size && !nodeCopyProp.size) {
-      return { istate, nodeEquivs, redo: false };
+      break;
     }
     if (logThisRun) {
       if (selfAssignments.size) {
@@ -2415,7 +2426,7 @@ function propagateTypes(
     );
 
     traverseAst(
-      root.node.body!,
+      rootFunc.node.body!,
       (node) => {
         if (
           node.type === "AssignmentExpression" &&
@@ -2603,15 +2614,13 @@ function propagateTypes(
         return replacement;
       }
     );
-  }
+  } while (false);
 
-  if (rootFunc) {
-    rootFunc.info = rootFunc.next_info ?? false;
-  }
   return {
     istate,
     nodeEquivs,
     redo: optimizeEquivalencies && nodeCopyProp.size !== 0,
+    funcInfoChanged,
   };
 }
 

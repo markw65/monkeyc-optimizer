@@ -1982,6 +1982,25 @@ export function clearDiagnostics(state: ProgramState, node: mctree.Node) {
   }
 }
 
+export function mergeDiagnostics(
+  state: ProgramState,
+  diags: typeof state.diagnostics
+) {
+  if (diags) {
+    if (!state.diagnostics) {
+      state.diagnostics = diags;
+    } else {
+      Object.entries(diags).forEach(([key, diags]) => {
+        if (!hasProperty(state.diagnostics, key)) {
+          state.diagnostics![key] = diags;
+        } else {
+          state.diagnostics[key].push(...diags);
+        }
+      });
+    }
+  }
+}
+
 export function diagnostic(
   state: ProgramState,
   node: mctree.Node,

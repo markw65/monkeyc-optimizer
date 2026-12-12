@@ -168,6 +168,7 @@ export type LookupResult =
 export type ByNameStateNodeDecls =
   ModuleStateNode | ClassStateNode | FunctionStateNode | ProgramStateNode;
 export type ProgramState = {
+  analysisOnly: boolean;
   allFunctions?: Record<string, FunctionStateNode[]>;
   allClasses?: ClassStateNode[];
   classByBit?: Map<bigint, ClassStateNode>;

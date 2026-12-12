@@ -14,6 +14,7 @@ import {
   isLookupCandidate,
   isStateNode,
   markInvokeClassMethod,
+  mergeDiagnostics,
   resolveDiagnosticsMap,
   variableDeclarationName,
   visitReferences,
@@ -384,6 +385,7 @@ export async function analyze(
   const productMask =
     productInfo && getProductFullMask(productInfo.productMap.size);
   const preState: ProgramState = {
+    analysisOnly: false,
     fnMap,
     config,
     productInfo,
@@ -1054,14 +1056,14 @@ async function optimizeMonkeyCHelper(
           );
         }
         this.currentFunction = self as FunctionStateNode;
-        const is =
+        const { istate: is } =
           !this.config?.propagateTypes ||
           node.attrs?.attributes?.elements.find(
             (attr) =>
               attr.type === "UnaryExpression" &&
               attr.argument.name === "noConstProp"
           )
-            ? null
+            ? {}
             : buildTypeInfo(
                 this,
                 this.currentFunction,
@@ -1524,24 +1526,9 @@ async function optimizeMonkeyCHelper(
   config.checkCompilerLookupRules = checkLookupRules;
   await reportMissingSymbols(state, config);
 
-  const mergeDiagnostics = (diags: typeof state.inlineDiagnostics) => {
-    if (diags) {
-      if (!state.diagnostics) {
-        state.diagnostics = diags;
-      } else {
-        Object.entries(diags).forEach(([key, diags]) => {
-          if (!hasProperty(state.diagnostics, key)) {
-            state.diagnostics![key] = diags;
-          } else {
-            state.diagnostics[key].push(...diags);
-          }
-        });
-      }
-    }
-  };
-  mergeDiagnostics(state.inlineDiagnostics);
+  mergeDiagnostics(state, state.inlineDiagnostics);
   delete state.inlineDiagnostics;
-  mergeDiagnostics(state.keptInlineMessages);
+  mergeDiagnostics(state, state.keptInlineMessages);
   delete state.keptInlineMessages;
 
   const diagnostics: Record<string, Diagnostic[]> | undefined =
