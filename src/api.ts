@@ -50,6 +50,7 @@ export { visitReferences, visitorNode } from "./visitor";
 export { hasProperty, traverseAst, visit_resources };
 export {
   getClassListFromMask,
+  generateClassListFromMask,
   isSubclassOf,
   isSuperclassOf,
 } from "./class-utils";

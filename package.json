@@ -99,5 +99,8 @@
   "homepage": "https://github.com/markw65/monkeyc-optimizer#readme",
   "allowScripts": {
     "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

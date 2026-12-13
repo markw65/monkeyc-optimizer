@@ -19,21 +19,29 @@ export function isSuperclassOf(
   return (klass.ancestorClassMask & maybeSuperclass.thisClassId) !== 0n;
 }
 
+/**
+ * @deprecated Use {@link generateClassListFromMask} instead (wrap with `Array.from(...)` if an array is needed).
+ */
 export function getClassListFromMask(
   state: ProgramStateAnalysis,
   mask: ClassMaskType
 ): ClassStateNode[] {
-  const results: ClassStateNode[] = [];
+  return Array.from(generateClassListFromMask(state, mask));
+}
+
+export function* generateClassListFromMask(
+  state: ProgramStateAnalysis,
+  mask: ClassMaskType
+): Generator<ClassStateNode, void, unknown> {
   while (mask !== 0n) {
     const lowestBit = mask & -mask;
     mask ^= lowestBit;
 
-    const ancestor = state.classByBit.get(lowestBit);
-    if (ancestor) {
-      results.push(ancestor);
+    const cls = state.classByBit.get(lowestBit);
+    if (cls) {
+      yield cls;
     }
   }
-  return results;
 }
 
 export function initClassMasks(

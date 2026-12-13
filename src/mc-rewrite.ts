@@ -30,7 +30,7 @@ import {
   wrap,
 } from "./ast";
 import {
-  getClassListFromMask,
+  generateClassListFromMask,
   initClassMasks,
   setClassDescendent,
 } from "./class-utils";
@@ -254,8 +254,8 @@ function collectClassInfo(state: ProgramStateAnalysis) {
   });
 
   state.allClasses.forEach((elm) => {
-    getClassListFromMask(state, elm.ancestorClassMask).forEach((ancestor) =>
-      setClassDescendent(ancestor, elm.thisClassId)
+    generateClassListFromMask(state, elm.ancestorClassMask).forEach(
+      (ancestor) => setClassDescendent(ancestor, elm.thisClassId)
     );
   });
 
