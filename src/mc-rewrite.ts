@@ -33,6 +33,7 @@ import {
 import {
   generateClassListFromMask,
   initClassMasks,
+  isSuperclassOf,
   setClassDescendent,
 } from "./class-utils";
 import { unhandledType } from "./data-flow";
@@ -729,13 +730,13 @@ function evaluateFunction(
 
 function markFunctionCalled(
   state: ProgramStateOptimizer,
-  func: mctree.FunctionDeclaration
+  func: FunctionStateNode
 ) {
-  if (!hasProperty(state.calledFunctions, func.id.name)) {
-    state.calledFunctions[func.id.name] = [func];
+  if (!hasProperty(state.calledFunctions, func.name)) {
+    state.calledFunctions[func.name] = [func];
     return;
   }
-  pushUnique(state.calledFunctions[func.id.name], func);
+  pushUnique(state.calledFunctions[func.name], func);
 }
 
 export function optimizeMonkeyC(
@@ -813,7 +814,7 @@ async function optimizeMonkeyCHelper(
               (f) =>
                 isStateNode(f) &&
                 f.type === "FunctionDeclaration" &&
-                maybeCalled(state, f.node)
+                maybeCalled(state, f)
             )) ||
           (sc.superClass && checkInherited(state, sc, name))
       ));
@@ -1055,7 +1056,8 @@ async function optimizeMonkeyCHelper(
             `Nested functions: ${self.fullName} was activated during processing of ${this.currentFunction.fullName}`
           );
         }
-        this.currentFunction = self as FunctionStateNode;
+        const thisFunction = self as FunctionStateNode;
+        this.currentFunction = thisFunction;
         const { istate: is } =
           !this.config?.propagateTypes ||
           node.attrs?.attributes?.elements.find(
@@ -1064,12 +1066,7 @@ async function optimizeMonkeyCHelper(
               attr.argument.name === "noConstProp"
           )
             ? {}
-            : buildTypeInfo(
-                this,
-                this.currentFunction,
-                this.currentFunction.node,
-                true
-              );
+            : buildTypeInfo(this, thisFunction, thisFunction.node, true);
         if (is) {
           /*
            * istate contains a copy of state, but we need the real
@@ -1089,7 +1086,10 @@ async function optimizeMonkeyCHelper(
           }
           istate = is;
         }
-        if (parent.type === "ClassDeclaration" && !maybeCalled(this, node)) {
+        if (
+          parent.type === "ClassDeclaration" &&
+          !maybeCalled(this, thisFunction)
+        ) {
           let used = false;
           if (node.id.name === "initialize") {
             used = true;
@@ -1097,7 +1097,7 @@ async function optimizeMonkeyCHelper(
             used = checkInherited(this, parent, node.id.name);
           }
           if (used) {
-            markFunctionCalled(this, node);
+            markFunctionCalled(this, thisFunction);
           }
         }
         // We don't want to call evaluateNode on
@@ -1607,23 +1607,34 @@ function findRezRefs(state: ProgramStateAnalysis) {
     );
   return usedDecls;
 }
+
+function maybeCalledDirectly(
+  state: ProgramStateAnalysis,
+  func: FunctionStateNode
+) {
+  const parent = func.stack?.at(-1)?.sn;
+  const klass = parent?.type === "ClassDeclaration" ? parent : null;
+  if (!hasProperty(state.calledFunctions, func.name)) return false;
+  return state.calledFunctions[func.name].some((f) => {
+    if (f === func) return true;
+    if (!klass) return false;
+    const parent = f.stack?.at(-1)?.sn;
+    return parent?.type === "ClassDeclaration" && isSuperclassOf(parent, klass);
+  });
+}
+
 /*
  * Might this function be called from somewhere, including
  * callbacks from the api (eg getSettingsView, etc).
  */
-function maybeCalled(
-  state: ProgramStateAnalysis,
-  func: mctree.FunctionDeclaration
-) {
-  if (!func.body) {
+function maybeCalled(state: ProgramStateAnalysis, func: FunctionStateNode) {
+  if (!func.node.body) {
     // this is an api.mir function. It can be called
     return true;
   }
-  if (hasProperty(state.exposed, func.id.name)) return true;
+  if (hasProperty(state.exposed, func.name)) return true;
   if (
-    func.attrs &&
-    func.attrs.attributes &&
-    func.attrs.attributes.elements.some((attr) => {
+    func.node.attrs?.attributes?.elements.some((attr) => {
       if (attr.type !== "UnaryExpression") return false;
       if (attr.argument.type !== "Identifier") return false;
       return attr.argument.name === "test";
@@ -1632,11 +1643,7 @@ function maybeCalled(
     return true;
   }
 
-  if (hasProperty(state.calledFunctions, func.id.name)) {
-    return state.calledFunctions[func.id.name].find((f) => f === func) != null;
-  }
-
-  return false;
+  return maybeCalledDirectly(state, func);
 }
 
 function cleanup(
@@ -1776,14 +1783,13 @@ function cleanup(
           [false, false, false, false]
         ) ?? [];
 
-      const isCalledDirectly =
-        hasProperty(state.calledFunctions, node.id.name) &&
-        state.calledFunctions[node.id.name].some((f) => f === node);
+      const thisFunc = state.top().sn as FunctionStateNode;
+      const isCalledDirectly = maybeCalledDirectly(state, thisFunc);
       if (
         forceKeep ||
         test ||
         isCalledDirectly ||
-        (maybeCalled(state, node) && !hasForceDce)
+        (maybeCalled(state, thisFunc) && !hasForceDce)
       ) {
         if (inline) {
           if (!state.keptInlineMessages) {
@@ -1848,9 +1854,7 @@ function optimizeCall(
         if (state.currentFunction) {
           recordCalledFuncs(state.currentFunction!, state.allFunctions[n]);
         }
-        state.allFunctions[n].forEach((fn) =>
-          markFunctionCalled(state, fn.node)
-        );
+        state.allFunctions[n].forEach((fn) => markFunctionCalled(state, fn));
       }
     } else if (state.currentFunction) {
       // I don't think this can happen: foo[x](args)
@@ -1885,6 +1889,6 @@ function optimizeCall(
       }
     }
   }
-  callees.forEach((c) => markFunctionCalled(state, c.node));
+  callees.forEach((c) => markFunctionCalled(state, c));
   return null;
 }

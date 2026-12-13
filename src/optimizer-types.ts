@@ -221,7 +221,7 @@ export type ProgramState = {
   nextExposed?: Record<string, true>;
   exposed?: Record<string, true>;
   usedByName?: Record<string, true>;
-  calledFunctions?: { [key: string]: mctree.FunctionDeclaration[] };
+  calledFunctions?: { [key: string]: FunctionStateNode[] };
   localsStack?: {
     node?: mctree.Node;
     map?: { [key: string]: boolean | string };
