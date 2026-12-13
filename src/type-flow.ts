@@ -1250,11 +1250,15 @@ function propagateTypes(
 
   function checkModResults(
     curState: TypeState,
-    calleeObjDecl: EventDecl,
+    calleeObjDecl: EventDecl | undefined,
     callees: FunctionStateNode | FunctionStateNode[] | undefined | null,
     node: mctree.CallExpression
   ) {
-    const calleeObj = getStateType(curState, calleeObjDecl);
+    const calleeObj = calleeObjDecl
+      ? getStateType(curState, calleeObjDecl)
+      : node.callee.type === "MemberExpression"
+        ? evaluateExpr(state, node.callee.object, typeMap).value
+        : { type: TypeTag.Any };
     let calleeResult = null as ExactOrUnion | null;
     let effectFree = true;
     forEach(callees, (callee) => {
@@ -1293,20 +1297,25 @@ function propagateTypes(
       calleeObj: EventDecl | undefined
     ) => boolean
   ) {
-    let callees: FunctionStateNode | FunctionStateNode[] | undefined | null =
-      undefined;
-    if (event.calleeDecl) {
-      const calleeType = getStateType(blockState, event.calleeDecl);
-      if (hasValue(calleeType) && calleeType.type === TypeTag.Function) {
-        callees = calleeType.value;
-      } else {
-        callees = findCalleesByNode(state, event.node as mctree.Expression);
-      }
+    let callees: FunctionStateNode | FunctionStateNode[] | undefined | null;
+    const calleeType = event.calleeDecl
+      ? getStateType(blockState, event.calleeDecl)
+      : event.node.type === "CallExpression"
+        ? evaluateExpr(state, event.node.callee, typeMap).value
+        : { type: TypeTag.Any };
+
+    if (hasValue(calleeType) && calleeType.type === TypeTag.Function) {
+      callees = calleeType.value;
+    } else {
+      callees =
+        event.callees ??
+        findCalleesByNode(state, event.node as mctree.Expression);
     }
-    if (callees === undefined && event.callees !== undefined) {
-      callees = event.callees;
-    }
-    if (event.calleeObj) {
+
+    if (
+      event.node.type === "CallExpression" ||
+      event.node.type === "NewExpression"
+    ) {
       const { effectFree, calleeResult } = checkModResults(
         blockState,
         event.calleeObj,
@@ -1314,7 +1323,7 @@ function propagateTypes(
         event.node as mctree.CallExpression
       );
       if (calleeResult) {
-        if (doUpdate) {
+        if (doUpdate && event.calleeObj) {
           setStateEvent(
             blockState,
             event.calleeObj,

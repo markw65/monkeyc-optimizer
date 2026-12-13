@@ -9,6 +9,7 @@ import {
   ProgramStateAnalysis,
 } from "./optimizer-types";
 import { forEach } from "./util";
+import { isLocal } from "./api";
 
 export function cloneSet<T>(ae: Set<T>) {
   return new Set<T>(ae);
@@ -35,7 +36,11 @@ export function recordModifiedDecls(
 ) {
   lookupDefs.forEach((lookupDef) =>
     lookupDef.results.forEach((result) => {
-      if (result.type === "VariableDeclarator" && result.node.kind === "var") {
+      if (
+        result.type === "VariableDeclarator" &&
+        result.node.kind === "var" &&
+        !isLocal(result)
+      ) {
         recordModifiedDecl(func, result);
       }
     })
@@ -63,6 +68,7 @@ export function recordCalledFunc(
   func: FunctionStateNode,
   callee: FunctionStateNode
 ) {
+  if (callee.info === false) return null;
   if (!func.next_info) {
     func.next_info = { modifiedDecls: new Set(), calledFuncs: new Set() };
   }

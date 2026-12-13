@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.System;
 
+var count as Number = 0;
 function wantsString(s as String) as String {
     System.println(s);
 }
@@ -9,10 +10,12 @@ function wantsFloat(f as Float) as Float {
 }
 
 function wantsTuple(t as [Number, String, Boolean]) as Void {
+    count++;
     System.println(t);
 }
 
 function wantsArray(a as Array<Number or String>) as Void {
+    count++;
     System.println(a);
 }
 
