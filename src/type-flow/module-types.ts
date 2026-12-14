@@ -1,4 +1,5 @@
 import {
+  diagnostic,
   formatAstLongLines,
   mergeDiagnostics,
   popRootNode,
@@ -161,7 +162,11 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
     return funcInfoChanged;
   };
 
-  rootList.push(...Object.values(state.allFunctions).flat());
+  const { usedFuncs = [], deadFuncs = [] } = Object.groupBy(
+    Iterator.from(Object.values(state.allFunctions)).flatMap((f) => f),
+    (f) => (f.productMask !== 0n ? "usedFuncs" : "deadFuncs")
+  );
+  rootList.push(...usedFuncs);
   const allModules = new Set(rootList);
   for (const root of allModules) {
     allModules.delete(root);
@@ -191,5 +196,13 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
 
   state.diagnostics = savedDiagnostics;
   diagnosticMap.forEach((diagnostics) => mergeDiagnostics(state, diagnostics));
+  deadFuncs.forEach((func) => {
+    diagnostic(
+      state,
+      func.node,
+      "This code is not included in any build",
+      "UNNECESSARY"
+    );
+  });
   return typeMap;
 }

@@ -729,6 +729,9 @@ export function typeFromSingleTypeSpec(
               return { type: TypeTag.Null };
           }
         }
+        if ("name" in id && id.name === "Number") {
+          state.lookupType(id, null, stack);
+        }
         const level = state.config?.checkInvalidSymbols;
         if (level !== "OFF") {
           diagnostic(

@@ -1,4 +1,4 @@
-export type DiagnosticType = "ERROR" | "WARNING" | "INFO";
+export type DiagnosticType = "ERROR" | "WARNING" | "INFO" | "UNNECESSARY";
 export type LookupRules = "COMPILER1" | "COMPILER2" | "DEFAULT";
 export type EnforceStatic = "YES" | "NO";
 // Configuration options for build
