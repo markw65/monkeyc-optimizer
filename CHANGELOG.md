@@ -2,6 +2,16 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.12
+
+- Don't report errors in functions that aren't included in the build.
+- Include the reason when inline functions aren't removed from the program
+- Better function call analysis
+- Make analysis iterate to convergence
+- Fix a bug in mayBeCalled that could cause same-named functions to not be removed
+- Take account of function overrides when removing unused functions
+- Issue diagnostics for functions that are excluded by the build rules
+
 ### 1.2.11
 
 - Fix yet more device specific analysis issues.
