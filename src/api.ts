@@ -988,6 +988,7 @@ function stateFuncs() {
                       attributes: StateNodeAttributes.NONE,
                       productMask,
                     },
+                    productMask,
                   });
                 }
                 break;
@@ -1006,6 +1007,7 @@ function stateFuncs() {
                       attributes: StateNodeAttributes.NONE,
                       productMask,
                     },
+                    productMask,
                   });
                 }
                 break;
