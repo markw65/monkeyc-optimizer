@@ -1,4 +1,5 @@
 import { hasProperty } from "../ast";
+import { removeDerivedClasses } from "../class-utils";
 import { unhandledType } from "../data-flow";
 import {
   ClassStateNode,
@@ -328,8 +329,14 @@ function mergeSingle(
       return mergeStateDecls(pair.avalue, pair.bvalue);
     case TypeTag.Function:
       return mergeStateDecls(pair.avalue, pair.bvalue);
-    case TypeTag.Class:
-      return mergeStateDecls(pair.avalue, pair.bvalue);
+    case TypeTag.Class: {
+      const [classes, changed] = mergeStateDecls<ClassStateNode>(
+        pair.avalue,
+        pair.bvalue
+      );
+      if (!changed) return [classes, false];
+      return [removeDerivedClasses(classes), true];
+    }
     case TypeTag.Typedef:
       return mergeStateDecls(pair.avalue, pair.bvalue);
     case TypeTag.Object: {
@@ -421,10 +428,7 @@ function mergeObjectValues(
 
 function mergeStateDecls<
   T extends
-    | ModuleStateNode
-    | ClassStateNode
-    | FunctionStateNode
-    | TypedefStateNode
+    ModuleStateNode | ClassStateNode | FunctionStateNode | TypedefStateNode,
 >(to: T | T[], from: T | T[]): [T | T[], boolean] {
   let changed = false;
   let result: T | T[] = to;

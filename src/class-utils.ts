@@ -63,8 +63,9 @@ export function setClassAncestor(klass: ClassStateNode, id: ClassIdType) {
 }
 
 export function removeDerivedClasses(
-  classes: ClassStateNode[]
-): ClassStateNode[] {
+  classes: ClassStateNode | ClassStateNode[]
+): ClassStateNode | ClassStateNode[] {
+  if (!Array.isArray(classes)) return classes;
   const len = classes.length;
   if (len <= 1) return classes;
 
