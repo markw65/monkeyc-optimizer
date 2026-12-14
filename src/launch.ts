@@ -38,7 +38,7 @@ export async function launchSimulator(
       await new Promise((r) => setTimeout(r, 200));
     }
   } catch (e) {
-    log(e);
+    void log(e);
   }
 }
 

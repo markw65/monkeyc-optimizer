@@ -104,7 +104,7 @@ function simpleOpts(func: FuncEntry, context: Context) {
 
   const logging = wouldLog("optimize", 5);
   return Array.from(func.blocks.values()).reduce((changes, block) => {
-    for (let i = block.bytecodes.length; i--; ) {
+    for (let i = block.bytecodes.length; i--;) {
       const cur = block.bytecodes[i];
       if (
         cur.op === Opcodes.nop ||
@@ -116,7 +116,7 @@ function simpleOpts(func: FuncEntry, context: Context) {
         block.bytecodes.splice(i, 1);
         changes = true;
         if (logging) {
-          log(`${func.name}: deleting ${bytecodeToString(cur, null)}`);
+          void log(`${func.name}: deleting ${bytecodeToString(cur, null)}`);
         }
       } else if (
         cur.op === Opcodes.argcincsp &&
@@ -129,7 +129,7 @@ function simpleOpts(func: FuncEntry, context: Context) {
         incsp.arg = arg;
         changes = true;
         if (logging) {
-          log(`${func.name}: argcincsp => incsp`);
+          void log(`${func.name}: argcincsp => incsp`);
         }
       } else if (i && cur.op === Opcodes.spush && cur.arg === equalsSym) {
         changes = equalSymbolToEq(block, i) || changes;
@@ -140,7 +140,9 @@ function simpleOpts(func: FuncEntry, context: Context) {
           if (!shift && prev.op === Opcodes.ipush) {
             block.bytecodes.splice(i - 1, 2);
             changes = true;
-            logging && log(`${func.name}: deleting no-op shift (${shift})`);
+            if (logging) {
+              void log(`${func.name}: deleting no-op shift (${shift})`);
+            }
             continue;
           }
           if (shift === 1n && prev.op === Opcodes.ipush) {
@@ -150,8 +152,11 @@ function simpleOpts(func: FuncEntry, context: Context) {
             const add = cur as Bytecode;
             add.op = Opcodes.addv;
             delete add.arg;
-            logging &&
-              log(`${func.name}: converting "ipush 1; shlv" to "dup 0; addv"`);
+            if (logging) {
+              void log(
+                `${func.name}: converting "ipush 1; shlv" to "dup 0; addv"`
+              );
+            }
             continue;
           }
           // note that 31 isn't safe if the other operand is a Long,
@@ -163,10 +168,11 @@ function simpleOpts(func: FuncEntry, context: Context) {
             } else {
               prev.arg = BigInt.asIntN(64, mul);
             }
-            logging &&
-              log(
+            if (logging) {
+              void log(
                 `${func.name}: converting shlv(${shift}) to mulv(${prev.arg})`
               );
+            }
 
             changes = true;
             const mulv = cur as Bytecode as Mulv;
@@ -182,14 +188,16 @@ function simpleOpts(func: FuncEntry, context: Context) {
         func.blocks.get(block.taken!)!.preds!.delete(block.offset);
         delete block.taken;
         changes = true;
-        logging && log(`${func.name}: deleting empty finally handler`);
+        if (logging) {
+          void log(`${func.name}: deleting empty finally handler`);
+        }
       } else if (isCondBranch(cur.op)) {
         const next = func.blocks.get(block.next!)!;
         const taken = func.blocks.get(block.taken!)!;
         if (next.preds!.size > 1 && taken.preds!.size === 1) {
           const newOp = cur.op === Opcodes.bt ? Opcodes.bf : Opcodes.bt;
           if (logging) {
-            log(
+            void log(
               `${func.name}: converting ${Opcodes[cur.op]} to ${Opcodes[newOp]}`
             );
           }
@@ -237,7 +245,7 @@ function simpleOpts(func: FuncEntry, context: Context) {
             taken.preds?.size === 2
           ) {
             if (logging) {
-              log(
+              void log(
                 `${func.name}: simplifying ${
                   next.bytecodes[next.bytecodes.length - 1].op === Opcodes.andv
                     ? "'&&'"
@@ -274,7 +282,7 @@ function simpleOpts(func: FuncEntry, context: Context) {
             taken.preds?.size === 1
           ) {
             if (logging) {
-              log(
+              void log(
                 `${func.name}: simplifying ${
                   taken.bytecodes[taken.bytecodes.length - 1].op ===
                   Opcodes.andv
@@ -497,7 +505,7 @@ function removeUnreachableCatches(func: FuncEntry, context: Context) {
       }
     }
     if (block.try && !block.exsucc) {
-      for (let i = block.try.length; i--; ) {
+      for (let i = block.try.length; i--;) {
         const handler = block.try[i].handler;
         if (!func.blocks.get(handler)?.preds?.size) {
           logger(

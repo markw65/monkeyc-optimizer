@@ -157,7 +157,7 @@ export function optimizeArrayInit(
   let usedLocals = 0n;
   let local = -1;
   const depth = interpState.stack.length;
-  for (i = index; ++i < block.bytecodes.length - 1; ) {
+  for (i = index; ++i < block.bytecodes.length - 1;) {
     const dup = block.bytecodes[i];
     if (dup.op !== Opcodes.dup || dup.arg !== 0) {
       break;
@@ -175,7 +175,7 @@ export function optimizeArrayInit(
     let found = i;
     let thisInit: ValueTypes | null = null;
     let thisLocal: Lgetv | null = null;
-    for (let k = i + 1; ++k < block.bytecodes.length; ) {
+    for (let k = i + 1; ++k < block.bytecodes.length;) {
       const bc = block.bytecodes[k];
       interpBytecode(bc, interpState, context);
       if (bc.op === Opcodes.aputv && interpState.stack.length === depth) {
@@ -307,7 +307,7 @@ export function optimizeArrayInit(
       bc.arg -= 2;
     });
     convertAputv(i - 1);
-    for (let i = putvStarts.length; i--; ) {
+    for (let i = putvStarts.length; i--;) {
       const offset = putvStarts[i];
       block.bytecodes.splice(offset, 2);
       if (i) {
@@ -327,7 +327,7 @@ export function optimizeArrayInit(
         )}`
     );
     if (wouldLog("array-init", 5)) {
-      log(blockToString(block, context));
+      void log(blockToString(block, context));
     }
     return true;
   }
@@ -353,7 +353,7 @@ export function optimizeArrayInit(
       block.bytecodes.splice(i++, 1);
       // insert it after the newa
       block.bytecodes.splice(++index, 0, terminal);
-      for (let ix = putvStarts.length; ix--; ) {
+      for (let ix = putvStarts.length; ix--;) {
         const dupIx = ++putvStarts[ix];
         const dup = block.bytecodes[dupIx];
         assert(dup.op === Opcodes.dup && dup.arg === 0);
@@ -481,7 +481,7 @@ export function optimizeArrayInit(
   });
 
   // delete each "dup 0; ipush <n>" pair except the first one
-  for (let i = putvStarts.length; i-- > 1; ) {
+  for (let i = putvStarts.length; i-- > 1;) {
     block.bytecodes.splice(putvStarts[i], 2);
   }
   logger(

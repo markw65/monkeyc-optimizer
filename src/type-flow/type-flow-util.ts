@@ -144,7 +144,7 @@ export function sourceLocation(loc: mctree.SourceLocation | null | undefined) {
 }
 
 export function printBlockHeader(block: TypeFlowBlock) {
-  log(
+  void log(
     block.order,
     `(${block.node?.loc?.source || "??"}:${
       block.node?.loc?.start.line || "??"
@@ -203,18 +203,20 @@ export function printBlockEvents(
   block: TypeFlowBlock,
   extra?: (event: Event) => string
 ) {
-  log("Events:");
-  forEach(block.events, (event) =>
-    log(
-      describeEvent(event).then(
-        (eventStr) => `    ${eventStr} ${extra ? extra(event) : ""}`
+  void log("Events:");
+  forEach(
+    block.events,
+    (event) =>
+      void log(
+        describeEvent(event).then(
+          (eventStr) => `    ${eventStr} ${extra ? extra(event) : ""}`
+        )
       )
-    )
   );
 }
 
 export function printBlockTrailer(block: TypeFlowBlock) {
-  log(
+  void log(
     `Succs: ${(block.succs || [])
       .map((block) => (block as TypeFlowBlock).order)
       .join(", ")} ExSucc: ${

@@ -181,7 +181,7 @@ export function findDeadStores(
       }
       addAnt(curState.partiallyAnticipated, key, node);
       if (logThisRun) {
-        log(
+        void log(
           `  antrefs: ${curState.partiallyAnticipated.get(key) !== false} ${
             curState.anticipated.get(key) !== false
           }`
@@ -206,7 +206,9 @@ export function findDeadStores(
     const curState = cloneState(blockStates[top.order]);
     if (logThisRun) {
       printBlockHeader(top);
-      curState.dead.forEach((decl) => log(` - anticipated: ${tsKey(decl)}`));
+      curState.dead.forEach(
+        (decl) => void log(` - anticipated: ${tsKey(decl)}`)
+      );
     }
     if (top.events) {
       for (let i = top.events.length; i--;) {
@@ -223,13 +225,13 @@ export function findDeadStores(
           case "ref":
             if (isTypeStateKey(event.decl)) {
               if (logThisRun) {
-                log(
+                void log(
                   describeEvent(event).then(
                     (eventStr) =>
                       `${eventStr} (${sourceLocation(event.node.loc)})`
                   )
                 );
-                log(`  kill => ${tsKey(event.decl)}`);
+                void log(`  kill => ${tsKey(event.decl)}`);
               }
               copyPropRef(curState, event.decl, event.node);
               curState.dead.delete(event.decl);
@@ -241,7 +243,7 @@ export function findDeadStores(
               (event.node.type !== "VariableDeclarator" || event.node.init)
             ) {
               if (logThisRun) {
-                log(
+                void log(
                   describeEvent(event).then(
                     (eventStr) =>
                       `${eventStr} (${sourceLocation(event.node.loc)})`
@@ -267,7 +269,7 @@ export function findDeadStores(
                   const pant = curState.partiallyAnticipated.get(event.decl);
                   if (pant && !preserve) {
                     if (logThisRun) {
-                      log(
+                      void log(
                         `  is copy-prop-candidate ${
                           curState.anticipated?.get(event.decl) === pant
                         }`
@@ -301,7 +303,7 @@ export function findDeadStores(
               if (assignNode) {
                 curState.dead.add(event.decl);
                 if (logThisRun) {
-                  log(`  anticipated => ${tsKey(event.decl)}`);
+                  void log(`  anticipated => ${tsKey(event.decl)}`);
                 }
               } else if (event.node.type === "UpdateExpression") {
                 copyPropRef(curState, event.decl, event.node.argument);
@@ -312,7 +314,7 @@ export function findDeadStores(
             if (isTypeStateKey(event.decl)) {
               curState.dead.add(event.decl);
               if (logThisRun) {
-                log(`  anticipated => ${tsKey(event.decl)}`);
+                void log(`  anticipated => ${tsKey(event.decl)}`);
               }
             }
             break;
@@ -394,13 +396,13 @@ export function eliminateDeadStores(
   );
   if (!deadStores.size) return { changes: false, copyPropStores };
   if (logThisRun) {
-    log("====== Dead Stores =====");
+    void log("====== Dead Stores =====");
     deadStores.forEach(
       (dead) =>
         (dead.type === "AssignmentExpression" ||
           dead.type === "UpdateExpression" ||
           dead.type === "VariableDeclarator") &&
-        log(
+        void log(
           formatAstLongLines(dead).then(
             (deadStr) => `${deadStr} (${sourceLocation(dead.loc)})`
           )

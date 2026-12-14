@@ -97,7 +97,7 @@ class WorkerPool extends EventEmitter {
   }
 
   close() {
-    for (const worker of this.workers) worker.terminate();
+    return Promise.all(this.workers.map((worker) => worker.terminate()));
   }
 }
 
@@ -115,9 +115,9 @@ export function startPool(parallelism?: number) {
   return true;
 }
 
-export function stopPool() {
+export async function stopPool() {
   if (pool) {
-    pool.close();
+    await pool.close();
     pool = null;
   }
 }

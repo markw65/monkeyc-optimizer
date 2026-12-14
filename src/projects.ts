@@ -421,7 +421,7 @@ export async function fetchGitProjects(
         ).then(() => output);
       })
       .then((output) => {
-        log(output);
+        void log(output);
         return globa(`${projDir}/**/*.jungle`);
       })
       .then((jungles) => {
@@ -488,17 +488,18 @@ function fetchAndClean(
   const fetch = () =>
     spawnByLine("git", ["fetch", "origin"].concat(branch ?? []), loggers, {
       cwd: projDir,
-    }).then(() => {
-      commit ||
-        spawnByLine(
-          "git",
-          ["diff", "FETCH_HEAD", `origin/${branch ?? "HEAD"}`],
-          loggers,
-          {
-            cwd: projDir,
-          }
-        );
-    });
+    }).then(() =>
+      commit
+        ? null
+        : spawnByLine(
+            "git",
+            ["diff", "FETCH_HEAD", `origin/${branch ?? "HEAD"}`],
+            loggers,
+            {
+              cwd: projDir,
+            }
+          )
+    );
   return fs
     .stat(gitDir)
     .catch(() => null)

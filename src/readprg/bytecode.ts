@@ -403,7 +403,7 @@ export function functionBanner(
     )}\n---------------- ${func.name} ----------------`;
 }
 export function printFunction(func: FuncEntry, context: Context | null) {
-  log(functionToString(func, context));
+  void log(functionToString(func, context));
 }
 
 export function functionToString(

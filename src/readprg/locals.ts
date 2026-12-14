@@ -124,7 +124,7 @@ export function minimizeLocals(
   });
   if (merge.length >= numLocals) return false;
   // preserve as many locals as possible, to prevent unnecessary churn
-  for (let i = merge.length; i--; ) {
+  for (let i = merge.length; i--;) {
     if (argc != null && i <= argc) break;
     const merged = merge[i];
     // if there's a single range mapped to this stack slot, and its original
@@ -152,18 +152,19 @@ export function minimizeLocals(
     if (!wouldLog("locals", 10)) {
       logger("locals", 5, functionBanner(func, context, "Minimize Locals"));
     }
-    log(
+    void log(
       `>>> Merging locals in ${func.name} (in: ${numLocals} => out: ${merge.length})`
     );
     merge
       .slice()
       .sort((a, b) => (colors.get(a[0]) ?? 0) - (colors.get(b[0]) ?? 0))
-      .forEach((merged) =>
-        log(
-          ` ${colors.get(merged[0])} - ${merged
-            .map((k) => bytecodeToString(k, context.symbolTable))
-            .join(" | ")}`
-        )
+      .forEach(
+        (merged) =>
+          void log(
+            ` ${colors.get(merged[0])} - ${merged
+              .map((k) => bytecodeToString(k, context.symbolTable))
+              .join(" | ")}`
+          )
       );
   }
   const fixupMap: Map<Bytecode, { color: number; range: LocalRange | null }> =
@@ -281,13 +282,7 @@ export function minimizeLocals(
 }
 
 type LocalReaders =
-  | Lgetv
-  | Getself
-  | Getlocalv
-  | Getselfv
-  | Frpush
-  | Getv
-  | Putv;
+  Lgetv | Getself | Getlocalv | Getselfv | Frpush | Getv | Putv;
 type LocalKey = Lputv | LocalReaders;
 type SingleLocal = { live: Set<Bytecode>; conflicts: Set<Bytecode> };
 type LocalInfo = Map<LocalKey, SingleLocal>;

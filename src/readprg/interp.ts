@@ -184,7 +184,7 @@ function mergeInto(from: InterpState, to: InterpState) {
   let changes = false;
   if (from.stack.length > to.stack.length) {
     let delta = from.stack.length - to.stack.length;
-    for (let i = to.stack.length; i--; ) {
+    for (let i = to.stack.length; i--;) {
       const elem = to.stack[i];
       if (elem.equivs) {
         elem.equivs.delete(~i);
@@ -202,7 +202,7 @@ function mergeInto(from: InterpState, to: InterpState) {
     return equivs;
   });
   const delta = to.stack.length - from.stack.length;
-  for (let i = to.stack.length; i--; ) {
+  for (let i = to.stack.length; i--;) {
     const toElem = to.stack[i];
     const fromElem =
       i >= delta ? from.stack[i - delta] : { type: { type: TypeTag.Any } };
@@ -211,7 +211,7 @@ function mergeInto(from: InterpState, to: InterpState) {
     }
     delete toElem.equivs;
   }
-  for (let i = to.locals.length; i--; ) {
+  for (let i = to.locals.length; i--;) {
     const toElem = to.locals[i];
     if (toElem) {
       const fromElem = from.locals[i];
@@ -257,7 +257,7 @@ function findEquivalent(
 ) {
   const find = (elems: InterpItemInfo[], d: number) => {
     let alternate: number | null = null;
-    for (let i = elems.length - d; i--; ) {
+    for (let i = elems.length - d; i--;) {
       const t = elems[i];
       if (t && t.type.type === type) {
         if (t.type.value === value) {
@@ -582,7 +582,7 @@ export function interpFunc(func: FuncEntry, context: Context) {
     (block, bc, localState) => {
       if (interpLogging) {
         if (wouldLog("interp", 8)) {
-          log(
+          void log(
             `${interpStateToString(localState)}\n    ${bytecodeToString(
               bc,
               context.symbolTable
@@ -805,63 +805,67 @@ export function interpFunc(func: FuncEntry, context: Context) {
       setBanner(() => `=============== interp ${func.name} ==============`);
     }
     if (equivSets.size) {
-      log(`====== equivSets =====`);
-      equivSets.forEach((value, key) =>
-        log(
-          `L${key.arg} === ${Array.from(value).sort().join(" ")} ${
-            key.lineNum ? lineInfoToString(key.lineNum, context) : ""
-          }`
-        )
+      void log(`====== equivSets =====`);
+      equivSets.forEach(
+        (value, key) =>
+          void log(
+            `L${key.arg} === ${Array.from(value).sort().join(" ")} ${
+              key.lineNum ? lineInfoToString(key.lineNum, context) : ""
+            }`
+          )
       );
     }
     if (selfStores.size) {
-      log(`====== selfStores =====`);
-      selfStores.forEach((value) =>
-        log(`${bytecodeToString(value, symbolTable)}`)
+      void log(`====== selfStores =====`);
+      selfStores.forEach(
+        (value) => void log(`${bytecodeToString(value, symbolTable)}`)
       );
     }
     if (replacements.size) {
-      log(`====== replacements =====`);
+      void log(`====== replacements =====`);
       replacements.forEach((blockRep) =>
-        blockRep.forEach((rep, bc) =>
-          log(
-            `${bytecodeToString(bc, symbolTable)} => ${
-              rep.invert ? "~" : ""
-            }${bytecodeToString(rep, symbolTable)} ${
-              bc.lineNum ? lineInfoToString(bc.lineNum, context) : ""
-            }`
-          )
+        blockRep.forEach(
+          (rep, bc) =>
+            void log(
+              `${bytecodeToString(bc, symbolTable)} => ${
+                rep.invert ? "~" : ""
+              }${bytecodeToString(rep, symbolTable)} ${
+                bc.lineNum ? lineInfoToString(bc.lineNum, context) : ""
+              }`
+            )
         )
       );
     }
     if (resolvedBranches.size) {
-      log(`====== resolved branches =====`);
-      resolvedBranches.forEach((isTaken, block) =>
-        log(
-          `block ${offsetToString(block.offset)} is ${
-            isTaken ? "always" : "never"
-          } taken`
-        )
+      void log(`====== resolved branches =====`);
+      resolvedBranches.forEach(
+        (isTaken, block) =>
+          void log(
+            `block ${offsetToString(block.offset)} is ${
+              isTaken ? "always" : "never"
+            } taken`
+          )
       );
     }
     if (branchRedirects.size) {
-      log(`====== redirected branches =====`);
-      branchRedirects.forEach(({ to, from }, block) =>
-        log(
-          `block ${offsetToString(
-            block.offset
-          )} redirects from ${offsetToString(from)} to ${offsetToString(to)}${
-            safeBranchBlocks.get(from)
-              ? ` popping ${safeBranchBlocks.get(from)}`
-              : ""
-          }`
-        )
+      void log(`====== redirected branches =====`);
+      branchRedirects.forEach(
+        ({ to, from }, block) =>
+          void log(
+            `block ${offsetToString(
+              block.offset
+            )} redirects from ${offsetToString(from)} to ${offsetToString(to)}${
+              safeBranchBlocks.get(from)
+                ? ` popping ${safeBranchBlocks.get(from)}`
+                : ""
+            }`
+          )
       );
     }
   }
   selfStores.forEach((bc) => makeArgless(bc, Opcodes.popv));
   replacements.forEach((blockRep, block) => {
-    for (let i = block.bytecodes.length; i--; ) {
+    for (let i = block.bytecodes.length; i--;) {
       const orig = block.bytecodes[i];
       const rep = blockRep.get(orig);
       if (!rep) continue;

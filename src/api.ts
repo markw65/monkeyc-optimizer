@@ -243,7 +243,7 @@ export async function getApiMapping(
       throw `Negative constant ${fixup} was not a Literal`;
     }
     if (typeof init.value !== "number") {
-      log(`Negative fixup ${fixup} was not a number!`);
+      void log(`Negative fixup ${fixup} was not a number!`);
     } else if (init.value > 0) {
       init.value = -init.value;
       init.raw = "-" + init.raw;

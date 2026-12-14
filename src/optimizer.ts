@@ -680,7 +680,7 @@ export async function generateOptimizedProject(options: BuildConfig) {
     );
   } finally {
     if (poolStarted) {
-      stopPool();
+      await stopPool().catch(() => {});
     }
   }
   return {

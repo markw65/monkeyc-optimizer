@@ -458,7 +458,7 @@ export async function getFnMapAnalysis(
   );
   state.analysisOnly = true;
   if (Object.values(fnMap).every(({ ast }) => ast != null)) {
-    reportMissingSymbols(state, options);
+    await reportMissingSymbols(state, options);
   }
 
   const typeMap = await analyze_module_types(state);
@@ -467,9 +467,11 @@ export async function getFnMapAnalysis(
     state.diagnostics && (await resolveDiagnosticsMap(state.diagnostics));
 
   if (state.config?.checkBuildPragmas) {
-    Object.values(fnMap).forEach(
-      (f) => f.ast && pragmaChecker(state, f.ast, diagnostics?.[f.name])
-    );
+    for (const f of Object.values(fnMap)) {
+      if (f.ast) {
+        await pragmaChecker(state, f.ast, diagnostics?.[f.name]);
+      }
+    }
   }
 
   return {

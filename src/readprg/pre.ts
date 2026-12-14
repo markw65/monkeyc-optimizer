@@ -129,13 +129,13 @@ export function sizeBasedPRE(func: FuncEntry, context: Context) {
   };
   if (wouldLog("pre", 1)) {
     if (wouldLog("pre", 5)) {
-      log(functionBanner(func, context, "PRE")());
+      void log(functionBanner(func, context, "PRE")());
     } else {
-      log(`================ PRE : ${func.name} ================\n`);
+      void log(`================ PRE : ${func.name} ================\n`);
     }
     insertionBlocks.forEach((o, key) => {
       const bcs = canonicalMap.get(key)!;
-      log(
+      void log(
         `Replacing ${bcs.size} instances of ${bytecodeToString(
           bcs.values().next().value!,
           context.symbolTable

@@ -42,7 +42,7 @@ export function visitorNode(node: mctree.Node): mctree.Node {
   return node;
 }
 
-export async function visitReferences(
+export function visitReferences(
   state: ProgramStateAnalysis,
   ast: mctree.Program,
   name: string | null,

@@ -207,16 +207,19 @@ export function blockSharing(func: FuncEntry, context: Context) {
             : entry.blocks;
           const target =
             possibleTargets.find((block) => targets.has(block)) ??
-            possibleTargets.reduce((t, block) => {
-              if (!t) return block;
-              const zot = zeroOverhead(t, length);
-              const zob = zeroOverhead(block, length);
-              // note that we want the blocks we replace
-              // to be zero overhead, not the target block
-              if (zot && !zob) return block;
-              if (!zot && zob) return t;
-              return t.offset < block.offset ? block : t;
-            }, null as Block | null)!;
+            possibleTargets.reduce(
+              (t, block) => {
+                if (!t) return block;
+                const zot = zeroOverhead(t, length);
+                const zob = zeroOverhead(block, length);
+                // note that we want the blocks we replace
+                // to be zero overhead, not the target block
+                if (zot && !zob) return block;
+                if (!zot && zob) return t;
+                return t.offset < block.offset ? block : t;
+              },
+              null as Block | null
+            )!;
           if (entry.size <= splittingOverhead) {
             // in this case, we're saving a 3 byte (or shorter) sequence
             // ending in return/ret/throw, but we're probably
@@ -269,9 +272,9 @@ export function blockSharing(func: FuncEntry, context: Context) {
                   )})`
                 : `block(${offsetToString(block.offset)})`;
             };
-            log(`Sharing ${showBlock(block)} with ${showBlock(target)}`);
+            void log(`Sharing ${showBlock(block)} with ${showBlock(target)}`);
             if (wouldLog("sharing", 5)) {
-              log(blockToString(target, context));
+              void log(blockToString(target, context));
             }
           }
           if (target.bytecodes.length > length) {

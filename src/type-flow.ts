@@ -646,13 +646,13 @@ function typeStateEntry(value: TypeStateValue, key: TypeStateKey) {
 }
 
 function printBlockState(block: TypeFlowBlock, state: TypeState, indent = "") {
-  log(indent + "State:");
+  void log(indent + "State:");
   if (!state) {
-    log(indent + "Not visited!");
+    void log(indent + "Not visited!");
     return;
   }
   state.map.forEach((value, key) => {
-    log(
+    void log(
       `${indent} - ${typeStateEntry(value, key)}${
         value.equivSet
           ? " " + `[(${Array.from(value.equivSet).map(tsKey).join(", ")})]`
@@ -1243,7 +1243,7 @@ function propagateTypes(
       }
       if (mergeTypeState(blockStates, succ.order, curState, nodeCopyProp)) {
         if (logThisRun) {
-          log(`re-merge: ${top.order} -> ${succ.order}`);
+          void log(`re-merge: ${top.order} -> ${succ.order}`);
         }
         queue.enqueue(succ);
       }
@@ -1555,7 +1555,7 @@ function propagateTypes(
       setTruthy && typeMap.set(event.node, { type: TypeTag.False });
     } else {
       if (logThisRun) {
-        log(`  Flow (true): merge to ${trueSucc.order || -1}`);
+        void log(`  Flow (true): merge to ${trueSucc.order || -1}`);
         printBlockState(top, sTrue || curState, "    >true ");
       }
       if (
@@ -1567,7 +1567,7 @@ function propagateTypes(
         )
       ) {
         if (logThisRun) {
-          log(`re-merge: ${top.order} -> ${trueSucc.order}`);
+          void log(`re-merge: ${top.order} -> ${trueSucc.order}`);
         }
         queue.enqueue(trueSucc);
       }
@@ -1576,7 +1576,7 @@ function propagateTypes(
       setTruthy && typeMap.set(event.node, { type: TypeTag.True });
     } else {
       if (logThisRun) {
-        log(`  Flow (false): merge to: ${falseSucc.order || -1}`);
+        void log(`  Flow (false): merge to: ${falseSucc.order || -1}`);
         printBlockState(top, sFalse || curState, "    >false ");
       }
       if (
@@ -1588,7 +1588,7 @@ function propagateTypes(
         )
       ) {
         if (logThisRun) {
-          log(`re-merge: ${top.order} -> ${falseSucc.order}`);
+          void log(`re-merge: ${top.order} -> ${falseSucc.order}`);
         }
         queue.enqueue(falseSucc);
       }
@@ -1693,7 +1693,7 @@ function propagateTypes(
           }
         }
         if (logThisRun) {
-          log(
+          void log(
             describeEvent(event).then(
               (eventStr) => `  ${eventStr} == ${display(curEntry.curType)}`
             )
@@ -1703,7 +1703,7 @@ function propagateTypes(
       }
       case "mod": {
         if (logThisRun) {
-          log(describeEvent(event).then((eventStr) => `  ${eventStr}`));
+          void log(describeEvent(event).then((eventStr) => `  ${eventStr}`));
         }
         modInterference(curState, event, true, (callees, calleeObj) => {
           if (rootFunc) {
@@ -2117,7 +2117,7 @@ function propagateTypes(
           );
         }
         if (logThisRun) {
-          log(
+          void log(
             describeEvent(event).then(
               (eventStr) => `  ${eventStr} := ${display(type)}`
             )
@@ -2137,7 +2137,7 @@ function propagateTypes(
           );
         }
         if (logThisRun) {
-          log(
+          void log(
             describeEvent(event).then(
               (eventStr) =>
                 `  ${eventStr} : ${
@@ -2207,7 +2207,7 @@ function propagateTypes(
 
     if (!successorsHandled) {
       if (logThisRun) {
-        log(
+        void log(
           `  merge to: ${map<TypeFlowBlock, number>(
             top.succs,
             (succ) => succ.order || -1
@@ -2290,9 +2290,9 @@ function propagateTypes(
       printBlockTrailer(block);
     });
 
-    log("====== TypeMap =====");
+    void log("====== TypeMap =====");
     typeMap.forEach((value, key) => {
-      log(
+      void log(
         formatAstLongLines(key).then(
           (keyStr) =>
             `${keyStr} = ${display(value)} ${
@@ -2301,9 +2301,9 @@ function propagateTypes(
         )
       );
     });
-    log("====== EquivMap =====");
+    void log("====== EquivMap =====");
     nodeEquivs.forEach((value, key) => {
-      log(
+      void log(
         formatAstLongLines(key).then(
           (keyStr) =>
             `${keyStr} = [${value.equiv.map((equiv) =>
@@ -2314,7 +2314,7 @@ function propagateTypes(
         )
       );
     });
-    log("====== Copy Prop =====");
+    void log("====== Copy Prop =====");
     nodeCopyProp.forEach((value, key) => {
       assert(value !== false);
       if (
@@ -2329,7 +2329,7 @@ function propagateTypes(
       );
       const node =
         value.type === "VariableDeclarator" ? value.init! : value.right;
-      log(
+      void log(
         formatAstLongLines(key).then((keyStr) =>
           formatAstLongLines(node).then(
             (nodeStr) =>
@@ -2342,14 +2342,14 @@ function propagateTypes(
     });
 
     if (root.nodes) {
-      root.nodes.forEach((stack, node) => log(formatAstLongLines(node)));
+      root.nodes.forEach((stack, node) => void log(formatAstLongLines(node)));
     } else {
-      log(formatAstLongLines(root.node!));
+      void log(formatAstLongLines(root.node!));
     }
     if (copyPropStores) {
       copyPropStores.forEach(({ ref, ant }, node) => {
         const result = nodeCopyProp.get(node) !== ref ? "Failed" : "Success";
-        log(
+        void log(
           formatAstLongLines(node).then(
             (nodeStr) =>
               `copy-prop-store: ${nodeStr}${ant ? "!" : ""} => ${result}`
@@ -2369,13 +2369,14 @@ function propagateTypes(
     }
     if (logThisRun) {
       if (selfAssignments.size) {
-        log("====== Self Assignments =====");
-        selfAssignments.forEach((self) =>
-          log(
-            formatAstLongLines(self).then(
-              (selfStr) => `${selfStr} (${sourceLocation(self.loc)})`
+        void log("====== Self Assignments =====");
+        selfAssignments.forEach(
+          (self) =>
+            void log(
+              formatAstLongLines(self).then(
+                (selfStr) => `${selfStr} (${sourceLocation(self.loc)})`
+              )
             )
-          )
         );
       }
     }
@@ -2454,7 +2455,7 @@ function propagateTypes(
         if (copyNode) {
           if (node.type === "AssignmentExpression") {
             if (logThisRun) {
-              log(
+              void log(
                 formatAstLongLines(node).then(
                   (nodeStr) => `Killing copy-prop assignment ${nodeStr}`
                 )
@@ -2469,7 +2470,7 @@ function propagateTypes(
           if (node.type === "VariableDeclarator") {
             assert(node.init);
             if (logThisRun) {
-              log(
+              void log(
                 formatAstLongLines(node).then(
                   (nodeStr) =>
                     `Killing copy-prop variable initialization ${nodeStr}`
@@ -2494,7 +2495,7 @@ function propagateTypes(
                     right: copyNode.right,
                   };
             if (logThisRun) {
-              log(
+              void log(
                 formatAstLongLines(node).then((nodeStr) =>
                   formatAstLongLines(replacement).then(
                     (repStr) => `copy-prop ${nodeStr} => ${repStr}`
@@ -2507,7 +2508,7 @@ function propagateTypes(
             const init = copyNode.init;
             assert(init);
             if (logThisRun) {
-              log(
+              void log(
                 formatAstLongLines(node).then((nodeStr) =>
                   formatAstLongLines(init).then(
                     (initStr) => `copy-prop ${nodeStr} => ${initStr}`
@@ -2521,7 +2522,7 @@ function propagateTypes(
         }
         if (selfAssignments.has(node)) {
           if (logThisRun) {
-            log(
+            void log(
               formatAstLongLines(node).then(
                 (nodeStr) =>
                   `Deleting self assignment: ${nodeStr} (${sourceLocation(
@@ -2599,7 +2600,7 @@ function propagateTypes(
         );
         if (!name) return null;
         if (logThisRun) {
-          log(
+          void log(
             formatAstLongLines(node).then(
               (nodeStr) =>
                 `Replacing ${nodeStr} with ${name} at ${sourceLocation(

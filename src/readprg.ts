@@ -413,7 +413,7 @@ async function optimizePackage(
     }
     sevenZipHandler.writeArchive(output!);
   } finally {
-    stopPool();
+    await stopPool().catch(() => {});
   }
   return { output };
 }

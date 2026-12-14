@@ -75,11 +75,11 @@ export function minimizeLocals(
   }
   if (!didMerge) return;
   if (logThisRun) {
-    log(`>>> Merging locals in ${func.fullName}`);
+    void log(`>>> Merging locals in ${func.fullName}`);
     merge.forEach(
       (merged) =>
         merged.length > 1 &&
-        log(` - merging ${merged.map((k) => tsKey(k)).join(" | ")}`)
+        void log(` - merging ${merged.map((k) => tsKey(k)).join(" | ")}`)
     );
   }
 
@@ -295,9 +295,7 @@ export function variableCleanup(node: mctree.Node) {
         node.declarations.forEach(
           (
             decl:
-              | mctree.VariableDeclarator
-              | mctree.Expression
-              | mctree.Statement
+              mctree.VariableDeclarator | mctree.Expression | mctree.Statement
           ) => {
             if (isStatement(decl)) {
               results.push(decl);

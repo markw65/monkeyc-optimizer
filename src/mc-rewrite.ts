@@ -1445,7 +1445,7 @@ async function optimizeMonkeyCHelper(
     Force = 2,
   }
   const cleanupAll = async (state: ProgramStateOptimizer) => {
-    const usedDecls = findRezRefs(state);
+    const usedDecls = await findRezRefs(state);
     const pre = state.pre;
     const post = state.post;
     try {
@@ -1535,9 +1535,9 @@ async function optimizeMonkeyCHelper(
     state.diagnostics && (await resolveDiagnosticsMap(state.diagnostics));
 
   if (state.config?.checkBuildPragmas) {
-    Object.values(fnMap).forEach((f) => {
-      pragmaChecker(state, f.ast!, diagnostics?.[f.name]);
-    });
+    for (const f of Object.values(fnMap)) {
+      await pragmaChecker(state, f.ast!, diagnostics?.[f.name]);
+    }
   }
 
   Object.values(fnMap).forEach((f) => {
@@ -1557,10 +1557,10 @@ async function optimizeMonkeyCHelper(
   };
 }
 
-function findRezRefs(state: ProgramStateAnalysis) {
+async function findRezRefs(state: ProgramStateAnalysis) {
   const usedDecls = new Set<mctree.Node>();
-  state.rezAst &&
-    visitReferences(
+  if (state.rezAst) {
+    await visitReferences(
       state,
       state.rezAst,
       null,
@@ -1605,6 +1605,7 @@ function findRezRefs(state: ProgramStateAnalysis) {
         return undefined;
       }
     );
+  }
   return usedDecls;
 }
 

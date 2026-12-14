@@ -468,7 +468,7 @@ export async function driver() {
     promise = promise
       .then(() => fetchGitProjects(rp, !!testBuild, skipRemote))
       .then((j) => {
-        log(`${new Date().toLocaleString()} - Finished updating projects`);
+        void log(`${new Date().toLocaleString()} - Finished updating projects`);
         jungles.push(...j);
       });
   }
@@ -476,9 +476,8 @@ export async function driver() {
   if (!jungles.length) {
     if (postProcess) return;
     if (sourceFiles.length) {
-      await sourceFiles.reduce(async (promise, sourceFile) => {
-        await promise;
-        log(`Starting ${sourceFile}`);
+      for (const sourceFile of sourceFiles) {
+        void log(`Starting ${sourceFile}`);
         const diagnosticArray = await analyzeSourceFile(sourceFile, {
           trustDeclaredTypes,
           propagateTypes,
@@ -489,18 +488,20 @@ export async function driver() {
           checkInvalidSymbols,
           iterateOptimizer,
         });
-        Promise.allSettled(
+        await Promise.allSettled(
           diagnosticArray.map((diagnostics, index) => {
             let started = false;
-            Promise.resolve().then(() =>
+            return Promise.resolve().then(() =>
               reportDiagnostics(
                 diagnostics,
                 (line: unknown, err?: boolean) => {
                   if (!started) {
-                    log(`Diagnostics from ${index ? "Analysis" : "Optimizer"}`);
+                    void log(
+                      `Diagnostics from ${index ? "Analysis" : "Optimizer"}`
+                    );
                     started = true;
                   }
-                  err ? console.error(line) : log(line);
+                  err ? console.error(line) : void log(line);
                 },
                 []
               )
@@ -512,8 +513,8 @@ export async function driver() {
           );
           if (e) throw e.reason;
         });
-        log(`${sourceFile} complete`);
-      }, Promise.resolve());
+        void log(`${sourceFile} complete`);
+      }
       return;
     }
     throw new Error("No inputs!");
@@ -628,12 +629,14 @@ export async function driver() {
             }
           })
           .then(() => {
-            log(`${name}: Total time: ${Date.now() - start}`);
-            histogram.forEach((count, delay) =>
-              log(`${name}: Blocked for ${delay}ms ${count} times`)
+            void log(`${name}: Total time: ${Date.now() - start}`);
+            histogram.forEach(
+              (count, delay) =>
+                void log(`${name}: Blocked for ${delay}ms ${count} times`)
             );
-            blockers.forEach((delay, start) =>
-              log(`${name}: At time ${start}ms, block for ${delay}ms`)
+            blockers.forEach(
+              (delay, start) =>
+                void log(`${name}: At time ${start}ms, block for ${delay}ms`)
             );
           }),
         (() => {
@@ -646,7 +649,7 @@ export async function driver() {
           })
           .finally(() => {
             prev = null;
-            log(`${name}: Profiling done in ${Date.now() - start}ms`);
+            void log(`${name}: Profiling done in ${Date.now() - start}ms`);
           }),
       ]).then((results) => results[1]);
     };
@@ -969,8 +972,7 @@ export async function driver() {
         terminal?.setPercentage((++completed * 100) / jungles.length)
       );
   }, parallelism).finally(stopPool);
-  log(`Total runtime: ${Date.now() - start}ms`);
-  await logPromise;
+  await log(`Total runtime: ${Date.now() - start}ms`);
   terminal?.cleanupSync();
   if (failures.length) {
     throw new Error(

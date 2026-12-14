@@ -58,7 +58,7 @@ function logAntState(s: AnticipatedState, decl: EventDecl, cm: PreCostModel) {
     if (event.type === "def" || event.type === "mod") defs++;
     return defs;
   }, 0);
-  log(
+  void log(
     declFullName(decl).then(
       (declStr) =>
         `  - ${declStr}: ${candidateCost(s, cm)} bytes, ${
@@ -68,7 +68,7 @@ function logAntState(s: AnticipatedState, decl: EventDecl, cm: PreCostModel) {
         }isolated`
     )
   );
-  log(
+  void log(
     `    - members: ${Array.from(s.members)
       .map(([block, live]) => block.order! + (live ? "t" : "f"))
       .join(", ")}`
@@ -97,7 +97,7 @@ export async function sizeBasedPRE(
   const candidates = await computeAttributes(state, head, costModel);
   if (candidates) {
     if (logging) {
-      log(`Found ${candidates.size} candidates in ${func.fullName}`);
+      void log(`Found ${candidates.size} candidates in ${func.fullName}`);
       logAntDecls(candidates, costModel);
     }
     const nodeMap = new Map<mctree.Node, Event[]>();
@@ -444,7 +444,7 @@ async function computeAttributes(
 
   if (logging) {
     order.forEach((block) => {
-      log(
+      void log(
         block.order,
         `(${block.node ? block.node.loc?.start.line : "??"})`,
         `Preds: ${(block.preds || [])
@@ -455,7 +455,7 @@ async function computeAttributes(
         block.events.forEach(
           (event) =>
             event.type !== "exn" &&
-            log(
+            void log(
               Promise.resolve(
                 event.decl
                   ? declFullName(event.decl)
@@ -466,7 +466,7 @@ async function computeAttributes(
             )
         );
       }
-      log(
+      void log(
         `Succs: ${(block.succs || [])
           .map((block) => (block as PREBlock).order)
           .join(", ")} ExSucc: ${
@@ -631,7 +631,7 @@ async function computeAttributes(
     }
     blockStates[top.order!] = curState;
     if (logging) {
-      log(`Updated block ${top.order!}`);
+      void log(`Updated block ${top.order!}`);
       logAntDecls(curState, cm);
       await log();
     }
