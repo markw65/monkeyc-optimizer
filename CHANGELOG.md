@@ -2,6 +2,11 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.13
+
+- Fix a race condition in analysis that could cause some diagnostics to go missing. Did not
+  affect optimization (or diagnostics from optimization).
+
 ### 1.2.12
 
 - Don't report errors in functions that aren't included in the build.
