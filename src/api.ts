@@ -4,9 +4,12 @@ import {
   mctree,
   serializeMonkeyC,
 } from "@markw65/prettier-plugin-monkeyc";
+import { SingleTypeSpec } from "@markw65/prettier-plugin-monkeyc/build/estree-types";
 import * as fs from "fs/promises";
 import * as Prettier from "prettier";
 import { getLiteralNode, getNodeValue, hasProperty, traverseAst } from "./ast";
+import { isSubclassOf } from "./class-utils";
+import { RootStateNode } from "./control-flow";
 import { unhandledType } from "./data-flow";
 import { JungleResourceMap } from "./jungles";
 import { analyze } from "./mc-rewrite";
@@ -40,20 +43,22 @@ import {
 import { add_resources_to_ast, visit_resources } from "./resources";
 import { getSdkPath, xmlUtil } from "./sdk-util";
 import { TypeMap } from "./type-flow/interp";
-import { findObjectDeclsByProperty } from "./type-flow/type-flow-util";
-import { getStateNodeDeclsFromType, typeFromLiteral } from "./type-flow/types";
+import {
+  ExactOrUnion,
+  getStateNodeDeclsFromType,
+  getStateNodeDeclsWithExactFromType,
+  typeFromLiteral,
+} from "./type-flow/types";
 import { log, logPromise, pushUnique, sameArrays } from "./util";
-import { RootStateNode } from "./control-flow";
-import { SingleTypeSpec } from "@markw65/prettier-plugin-monkeyc/build/estree-types";
 
-export { visitReferences, visitorNode } from "./visitor";
-export { hasProperty, traverseAst, visit_resources };
 export {
-  getClassListFromMask,
   generateClassListFromMask,
+  getClassListFromMask,
   isSubclassOf,
   isSuperclassOf,
 } from "./class-utils";
+export { visitReferences, visitorNode } from "./visitor";
+export { hasProperty, traverseAst, visit_resources };
 
 export function parseSdkVersion(version: string | undefined): number {
   if (!version) return 0;
@@ -302,62 +307,484 @@ function lookupToStateNodeDecls(results: LookupDefinition[]) {
   );
 }
 
+function filteredStateNodeDeclMask(
+  state: ProgramStateLive,
+  sn: StateNodeDecl,
+  mask: bigint
+) {
+  if (!isStateNode(sn)) {
+    if (sn.type !== "EnumStringMember") {
+      return mask;
+    }
+    const enumDecl = state.enumMap?.get(sn);
+    if (!enumDecl) {
+      return mask;
+    }
+    sn = enumDecl;
+  }
+  return sn.productMask == null ? mask : sn.productMask & mask;
+}
+
+function collectDerivedDecls(
+  state: ProgramStateLive,
+  ns: StateNode,
+  allowDerived: boolean,
+  decls: DeclKind,
+  name: string,
+  mask: bigint | undefined,
+  result: StateNodeDecl[] | null | false
+): StateNodeDecl[] | null | false {
+  // Only instance value declarations participate in runtime subclass dispatch
+  if (
+    !allowDerived ||
+    decls !== "decls" ||
+    ns.type !== "ClassDeclaration" ||
+    !ns.descendantClassMask ||
+    !hasProperty(state.allDeclarations, name)
+  ) {
+    return result;
+  }
+  const cls = ns;
+
+  let out: StateNodeDecl[] | undefined;
+  const owners = state.allDeclarations[name];
+
+  for (let i = 0; i < owners.length; i++) {
+    const owner = owners[i];
+    if (
+      owner.type !== "ClassDeclaration" ||
+      owner === cls ||
+      !isSubclassOf(owner, cls)
+    ) {
+      continue;
+    }
+
+    if (
+      mask != null &&
+      owner.productMask != null &&
+      (owner.productMask & mask) === 0n
+    ) {
+      continue;
+    }
+
+    const memberDecls = owner.decls?.[name];
+    if (!memberDecls) continue;
+
+    for (let j = 0; j < memberDecls.length; j++) {
+      const decl = memberDecls[j];
+      if (
+        isStateNode(decl) &&
+        decl.attributes &
+          (StateNodeAttributes.STATIC | StateNodeAttributes.PRIVATE)
+      ) {
+        continue;
+      }
+      if (mask != null && filteredStateNodeDeclMask(state, decl, mask) === 0n) {
+        continue;
+      }
+
+      if (!out) {
+        out = Array.isArray(result) ? result.slice() : [];
+      }
+      if (!out.includes(decl)) {
+        out.push(decl);
+      }
+    }
+  }
+
+  return out ?? result;
+}
+
+function collectMatchingDecls(
+  state: ProgramStateLive,
+  candidates: StateNodeDecl[],
+  mask: bigint,
+  out: StateNodeDecl[]
+): bigint {
+  let rem = mask;
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    const overlap = filteredStateNodeDeclMask(state, item, rem);
+    if (overlap !== 0n) {
+      out.push(item);
+      rem ^= overlap;
+      if (rem === 0n) return 0n;
+    }
+  }
+  return rem;
+}
+
+function checkOneUnmaskedSuper(
+  cls: ClassStateNode,
+  decls: DeclKind,
+  name: string
+): StateNodeDecl[] | null {
+  if (!cls.superClass || cls.superClass === true) {
+    return null;
+  }
+  return cls.superClass.reduce<StateNodeDecl[] | null>((result, sup) => {
+    const sdecls = sup[decls];
+    const next = hasProperty(sdecls, name)
+      ? sdecls[name]
+      : checkOneUnmaskedSuper(sup, decls, name);
+    return next ? (result ? result.concat(next) : next) : result;
+  }, null);
+}
+
+function lookupInContext(
+  state: ProgramStateLive,
+  decls: DeclKind,
+  node: mctree.Identifier,
+  ns: ClassStateNode | ModuleStateNode
+) {
+  const [, lkup] = lookupHelper(
+    state,
+    decls,
+    node,
+    null,
+    ns.stack,
+    false,
+    true,
+    undefined
+  );
+  return lkup && lookupToStateNodeDecls(lkup);
+}
+
+function checkOneUnmaskedScopes(
+  state: ProgramStateLive,
+  ns: ClassStateNode,
+  decls: DeclKind,
+  node: mctree.Identifier
+): StateNodeDecl[] | null {
+  const result = lookupInContext(state, decls, node, ns);
+  if (result) return result;
+  if (!ns.superClass || ns.superClass === true) {
+    return null;
+  }
+  return ns.superClass.reduce<StateNodeDecl[] | null>((result, sup) => {
+    const next = checkOneUnmaskedScopes(state, sup, decls, node);
+    return next ? (result ? result.concat(next) : next) : result;
+  }, null);
+}
+
 function checkOne(
   state: ProgramStateLive,
   ns: StateNode,
   decls: DeclKind,
-  node: mctree.Identifier
+  node: mctree.Identifier,
+  mask: bigint | undefined,
+  allowDerived: boolean
 ): StateNodeDecl[] | null | false {
-  // follow the super chain, looking up node in each class
-  const superChain = (cls: ClassStateNode): StateNodeDecl[] | null => {
-    if (!cls.superClass || cls.superClass === true) {
-      return null;
-    }
-    return cls.superClass.reduce<StateNodeDecl[] | null>((result, sup) => {
-      const sdecls = sup[decls];
-      const next = hasProperty(sdecls, node.name)
-        ? sdecls[node.name]
-        : superChain(sup);
-      return next ? (result ? result.concat(next) : next) : result;
-    }, null);
-  };
-  const lookupInContext = (ns: ClassStateNode | ModuleStateNode) => {
-    const [, lkup] = lookupHelper(
-      state,
-      decls,
-      node,
-      null,
-      ns.stack,
-      false,
-      true
-    );
-    return lkup && lookupToStateNodeDecls(lkup);
-  };
-  // follow the super chain, looking up node in each class's scope
-  const superChainScopes = (ns: ClassStateNode): StateNodeDecl[] | null => {
-    const result = lookupInContext(ns);
-    if (result) return result;
-    if (!ns.superClass || ns.superClass === true) {
-      return null;
-    }
-    return ns.superClass.reduce<StateNodeDecl[] | null>((result, sup) => {
-      const next = superChainScopes(sup);
-      return next ? (result ? result.concat(next) : next) : result;
-    }, null);
-  };
-
   const ndecls = ns[decls];
-  if (hasProperty(ndecls, node.name)) {
-    return ndecls[node.name];
-  }
-  switch (ns.type) {
-    case "ClassDeclaration":
-      return superChain(ns) || superChainScopes(ns) || false;
 
-    case "ModuleDeclaration":
-      return lookupInContext(ns) || false;
+  // Unmasked fast path (single-product build or non-product-scoped lookup)
+  if (mask == null) {
+    if (hasProperty(ndecls, node.name)) {
+      return ndecls[node.name];
+    }
+    if (ns.type === "ClassDeclaration") {
+      return collectDerivedDecls(
+        state,
+        ns,
+        allowDerived,
+        decls,
+        node.name,
+        mask,
+        // First check if its defined in any super class
+        checkOneUnmaskedSuper(ns, decls, node.name) ||
+          // Then check if its visible at the point of declaration of the class or
+          // any superclass
+          checkOneUnmaskedScopes(state, ns, decls, node) ||
+          false
+      );
+    }
+    return ns.type === "ModuleDeclaration"
+      ? lookupInContext(state, decls, node, ns) || false
+      : null;
   }
-  return null;
+
+  if (mask === 0n) {
+    return ns.type === "ClassDeclaration" || ns.type === "ModuleDeclaration"
+      ? false
+      : null;
+  }
+
+  const found: StateNodeDecl[] = [];
+  let remaining = mask;
+
+  /**
+   * With masking, we're analyzing multiple products at the same time. When we
+   * see a declaration, it may not cover all the products that applied at the
+   * current point in the program. In that case we have to continue the search
+   * and add any further declarations that apply to those "missed" products.
+   *
+   * This can get messy fast, so start with a fast path that assumes a linear
+   * search, and bails as soon as it finds declarations across all required
+   * products
+   */
+
+  if (hasProperty(ndecls, node.name)) {
+    remaining = collectMatchingDecls(
+      state,
+      ndecls[node.name],
+      remaining,
+      found
+    );
+    if (remaining === 0n) {
+      return collectDerivedDecls(
+        state,
+        ns,
+        allowDerived,
+        decls,
+        node.name,
+        mask,
+        found
+      );
+    }
+  }
+
+  if (ns.type === "ModuleDeclaration") {
+    // relatively simple. Its always linear, so just search outwards towards the
+    // global scope.
+    const modStack = ns.stack;
+    if (modStack) {
+      for (let j = modStack.length; j-- && remaining !== 0n;) {
+        const scopeNode = modStack[j].sn;
+        if (
+          scopeNode.type !== "ModuleDeclaration" &&
+          scopeNode.type !== "Program"
+        ) {
+          throw new Error(
+            `Unexpected ${scopeNode.type} in enclosing module stack for ${ns.fullName}`
+          );
+        }
+        const sdecls = scopeNode[decls];
+        if (hasProperty(sdecls, node.name)) {
+          remaining = collectMatchingDecls(
+            state,
+            sdecls[node.name],
+            remaining,
+            found
+          );
+        }
+      }
+    }
+    return found.length ? found : false;
+  }
+
+  if (ns.type !== "ClassDeclaration") {
+    return found.length ? found : null;
+  }
+
+  // Try a linear walk of the class hierarchy to avoid all the ancilliary
+  // mechanisms for walking the DAG
+  const visitedClasses: ClassStateNode[] = [ns];
+  const fallthroughMasks: bigint[] = [remaining];
+
+  let cur: ClassStateNode | undefined = ns;
+  let curMask = remaining;
+
+  while (cur !== undefined && curMask !== 0n && remaining !== 0n) {
+    const sup = cur.superClass;
+    if (!sup || sup === true) break;
+
+    if (sup.length === 1) {
+      const next: ClassStateNode = sup[0];
+      const nextDecls = next[decls];
+      if (hasProperty(nextDecls, node.name)) {
+        const before = curMask;
+        curMask = collectMatchingDecls(
+          state,
+          nextDecls[node.name],
+          curMask,
+          found
+        );
+        remaining ^= before ^ curMask;
+      }
+      if (curMask !== 0n) {
+        visitedClasses.push(next);
+        fallthroughMasks.push(curMask);
+      }
+      cur = next;
+    } else {
+      // It's a true DAG: resolve in topological order so shared ancestors
+      // are visited once with merged unresolved masks.
+      remaining = walkBranchingSuperDag(
+        state,
+        cur,
+        curMask,
+        remaining,
+        decls,
+        node.name,
+        found,
+        visitedClasses,
+        fallthroughMasks
+      );
+      break;
+    }
+  }
+
+  if (remaining === 0n) {
+    return collectDerivedDecls(
+      state,
+      ns,
+      allowDerived,
+      decls,
+      node.name,
+      mask,
+      found
+    );
+  }
+
+  // Not everything was covered, so search each superClass's context
+  const searchedScopes = new Map<StateNode, bigint>();
+
+  for (let i = 0; i < visitedClasses.length && remaining !== 0n; i++) {
+    let active = fallthroughMasks[i] & remaining;
+    if (active === 0n) continue;
+
+    const clsStack = visitedClasses[i].stack;
+    if (!clsStack) continue;
+
+    // Walk enclosing scopes outward
+    for (let j = clsStack.length; j-- && active !== 0n;) {
+      const scopeNode = clsStack[j].sn;
+      if (
+        scopeNode.type !== "ModuleDeclaration" &&
+        scopeNode.type !== "Program"
+      ) {
+        throw new Error(
+          `Unexpected ${scopeNode.type} in enclosing class stack for ${visitedClasses[i].fullName}`
+        );
+      }
+
+      const seen = searchedScopes.get(scopeNode);
+      let toSearch = active;
+      if (seen !== undefined) {
+        const overlap = toSearch & seen;
+        if (overlap !== 0n) {
+          toSearch ^= overlap;
+        }
+      }
+      if (toSearch === 0n) continue;
+
+      searchedScopes.set(
+        scopeNode,
+        seen === undefined ? toSearch : seen | toSearch
+      );
+
+      const sdecls = scopeNode[decls];
+      if (hasProperty(sdecls, node.name)) {
+        const after = collectMatchingDecls(
+          state,
+          sdecls[node.name],
+          toSearch,
+          found
+        );
+        const resolved = toSearch ^ after;
+        if (resolved !== 0n) {
+          active ^= resolved;
+          remaining ^= resolved;
+        }
+      }
+    }
+  }
+
+  return collectDerivedDecls(
+    state,
+    ns,
+    allowDerived,
+    decls,
+    node.name,
+    mask,
+    found.length ? found : false
+  );
+}
+
+function walkBranchingSuperDag(
+  state: ProgramStateLive,
+  branchRoot: ClassStateNode,
+  rootMask: bigint,
+  remaining: bigint,
+  decls: DeclKind,
+  name: string,
+  found: StateNodeDecl[],
+  visitedClasses: ClassStateNode[],
+  fallthroughMasks: bigint[]
+): bigint {
+  // Pass 1: Discover reachable super-classes and count in-degrees
+  const inDegree = new Map<ClassStateNode, number>();
+  const stack: ClassStateNode[] = [branchRoot];
+  inDegree.set(branchRoot, 0);
+
+  while (stack.length > 0) {
+    const cls = stack.pop()!;
+    const sup = cls.superClass;
+    if (!sup || sup === true) continue;
+    for (let i = 0; i < sup.length; i++) {
+      const base = sup[i];
+      if (base.productMask != null && (base.productMask & rootMask) === 0n) {
+        continue;
+      }
+      const prev = inDegree.get(base);
+      if (prev === undefined) {
+        inDegree.set(base, 1);
+        stack.push(base);
+      } else {
+        inDegree.set(base, prev + 1);
+      }
+    }
+  }
+
+  // Pass 2: Topological propagation so shared ancestors are visited once
+  const incoming = new Map<ClassStateNode, bigint>();
+  incoming.set(branchRoot, rootMask);
+
+  const ready: ClassStateNode[] = [branchRoot];
+  let head = 0;
+
+  while (head < ready.length) {
+    const cls = ready[head++];
+    let mask = incoming.get(cls) ?? 0n;
+
+    if (cls !== branchRoot && mask !== 0n) {
+      const cdecls = cls[decls];
+      if (hasProperty(cdecls, name)) {
+        const before = mask;
+        mask = collectMatchingDecls(state, cdecls[name], mask, found);
+        remaining ^= before ^ mask;
+      }
+      if (mask !== 0n) {
+        visitedClasses.push(cls);
+        fallthroughMasks.push(mask);
+      }
+    }
+
+    const sup = cls.superClass;
+    if (!sup || sup === true) continue;
+
+    for (let i = 0; i < sup.length; i++) {
+      const base = sup[i];
+      const deg = inDegree.get(base);
+      if (deg === undefined) continue;
+
+      if (mask !== 0n) {
+        const pass = base.productMask == null ? mask : base.productMask & mask;
+        if (pass !== 0n) {
+          const prev = incoming.get(base);
+          incoming.set(base, prev === undefined ? pass : prev | pass);
+        }
+      }
+
+      if (deg === 1) {
+        ready.push(base);
+      } else {
+        inDegree.set(base, deg - 1);
+      }
+    }
+  }
+
+  return remaining;
 }
 
 function sameStateNodeDecl(a: StateNodeDecl | null, b: StateNodeDecl | null) {
@@ -411,7 +838,8 @@ export function lookupNext(
   state: ProgramStateLive,
   results: LookupDefinition[],
   decls: DeclKind,
-  property: mctree.Identifier
+  property: mctree.Identifier,
+  productMask?: bigint | undefined
 ) {
   return results.reduce<LookupDefinition[] | null>((current, lookupDef) => {
     const items: { parent: StateNode; results: StateNodeDecl[] }[] = [];
@@ -456,17 +884,26 @@ export function lookupNext(
           return;
         }
         if (module.type === "VariableDeclarator" && module.resolvedType) {
-          const [, decls] = findObjectDeclsByProperty(
+          const decls = lookupFromObjectType(
             state as ProgramStateAnalysis,
             module.resolvedType,
-            property
+            "decls",
+            property,
+            productMask
           );
           if (decls) {
-            addToItems(decls);
+            addToItems(decls.flatMap((decl) => decl.results));
             return;
           }
         }
-        const res = checkOne(state, module, decls, property);
+        const res = checkOne(
+          state,
+          module,
+          decls,
+          property,
+          productMask,
+          false
+        );
         if (res) {
           items.push({ parent: module, results: res });
         }
@@ -497,10 +934,11 @@ function lookupHelper(
   state: ProgramStateLive,
   decls: DeclKind,
   node: mctree.Node,
-  name?: string | null | undefined,
-  maybeStack?: ProgramStateStack | null,
-  nonlocal?: boolean,
-  ignoreImports?: boolean
+  name: string | null | undefined,
+  maybeStack: ProgramStateStack | null | undefined,
+  nonlocal: boolean | undefined,
+  ignoreImports: boolean | undefined,
+  productMask: bigint | undefined
 ): LookupResult {
   const stack = maybeStack || state.stack;
   switch (node.type) {
@@ -516,7 +954,8 @@ function lookupHelper(
           name,
           stack,
           true,
-          true
+          true,
+          productMask
         );
       } else {
         const [, results] = lookupHelper(
@@ -525,11 +964,13 @@ function lookupHelper(
           node.object,
           name,
           stack,
-          false
+          false,
+          false,
+          productMask
         );
         if (results === false) break;
         if (!results) return [null, null];
-        result = lookupNext(state, results, decls, property);
+        result = lookupNext(state, results, decls, property, productMask);
         if (
           !result &&
           results.some((ld) =>
@@ -630,7 +1071,14 @@ function lookupHelper(
             break;
         }
 
-        const results = checkOne(state, si, decls, node);
+        const results = checkOne(
+          state,
+          si,
+          decls,
+          node,
+          productMask,
+          !inStatic
+        );
         if (results) {
           // A lookup in a Class Declaration might find something from a
           // (somewhat) unrelated module scope. In that case use that scope
@@ -742,7 +1190,8 @@ function lookup(
     name,
     stack,
     nonlocal,
-    ignoreImports
+    ignoreImports,
+    stack.at(-1)?.productMask
   );
   if (!results[1]) return results;
   if (state.productMask != null) {
@@ -777,6 +1226,28 @@ function lookup(
   return results;
 }
 
+function lookupFromObjectType(
+  state: ProgramStateAnalysis,
+  objectType: ExactOrUnion,
+  decls: DeclKind,
+  property: mctree.Identifier,
+  mask: bigint | undefined
+): LookupDefinition[] | null {
+  const entries = getStateNodeDeclsWithExactFromType(state, objectType);
+  if (!entries.length) return null;
+
+  const items: LookupDefinition[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const { sn, exact } = entries[i];
+    if (!isStateNode(sn)) continue;
+    const res = checkOne(state, sn, decls, property, mask, !exact);
+    if (res) {
+      items.push({ parent: sn, results: res });
+    }
+  }
+  return items.length ? items : null;
+}
+
 export function lookupWithType(
   state: ProgramStateAnalysis,
   node: mctree.Node,
@@ -784,6 +1255,7 @@ export function lookupWithType(
   nonLocal = false,
   stack: ProgramStateStack | null = null
 ): LookupResult {
+  if (!stack) stack = state.stack;
   const results = nonLocal
     ? state.lookupNonlocal(node, null, stack)
     : state.lookup(node, null, stack);
@@ -791,21 +1263,15 @@ export function lookupWithType(
   if (node.type === "MemberExpression" && !node.computed) {
     const objectType = typeMap.get(node.object);
     if (!objectType) return results;
-    const [, decls] = findObjectDeclsByProperty(
+    const next = lookupFromObjectType(
       state,
       objectType,
-      node.property
+      "decls",
+      node.property,
+      stack.at(-1)?.productMask
     );
-    if (decls) {
-      const next = lookupNext(
-        state,
-        [{ parent: null, results: decls }],
-        "decls",
-        node.property
-      );
-      if (next) {
-        return [node.property.name, next];
-      }
+    if (next) {
+      return [node.property.name, next];
     }
   } else if (node.type === "Literal") {
     const type = typeFromLiteral(node);

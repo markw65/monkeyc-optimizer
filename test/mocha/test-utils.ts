@@ -14,6 +14,8 @@ import {
   TypeTag,
 } from "../../src/type-flow/types";
 import { unionInto } from "../../src/type-flow/union-type";
+import { generateDebugProductinfo, getFnMapAnalysis } from "../../src/analysis";
+import { parseXml } from "../../src/xml-util";
 
 export function create_program_analysis(
   source: string,
@@ -32,6 +34,28 @@ export function create_program_analysis(
   return getFileASTs(fnMap).then(() =>
     analyze(fnMap, {}, undefined, config || {})
   );
+}
+
+export async function create_product_program_analysis(
+  source: string,
+  filename: string,
+  config: BuildConfig = { trustDeclaredTypes: true, propagateTypes: true }
+) {
+  const fnMap: FilesToOptimizeMap = {
+    [filename]: {
+      name: filename,
+      monkeyCSource: source,
+      output: "",
+      excludeAnnotations: {},
+      barrel: "",
+    },
+  };
+  await getFileASTs(fnMap);
+  const productInfo = await generateDebugProductinfo(fnMap);
+  const manifestXML = parseXml(
+    '<?xml version="1.0"?><iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq"/>'
+  );
+  return getFnMapAnalysis(fnMap, {}, manifestXML, config, productInfo);
 }
 
 export function find_by_name(state: ProgramStateAnalysis, name: string) {
@@ -67,4 +91,11 @@ export function assertNonNull<T>(
   message?: string
 ): asserts obj is NonNullable<T> {
   assert.isNotNull(obj, message);
+}
+
+export function assertArray<T>(
+  obj: unknown,
+  message?: string
+): asserts obj is T[] {
+  assert.isArray(obj, message);
 }

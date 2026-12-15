@@ -113,7 +113,13 @@ export async function minimizeModules(
             }
             if (i === parts.length) break;
             current = parts[i].property;
-            results = lookupNext(this, results, "decls", current);
+            results = lookupNext(
+              this,
+              results,
+              "decls",
+              current,
+              this.stack.at(-1)?.productMask
+            );
           }
           if (toReplace) {
             assert(module);
@@ -202,7 +208,7 @@ function isImportCandidate(module: ModuleStateNode, stack: ProgramStateStack) {
     // to globals/BackgroundRez (and it would work), it would mean that we
     // pulled the background resources into the foreground scope; costing us
     // memory (much more than we would) save through the import.
-    for (let i = stack.length; i--; ) {
+    for (let i = stack.length; i--;) {
       const sn = stack[i].sn;
       if (
         sn.node &&

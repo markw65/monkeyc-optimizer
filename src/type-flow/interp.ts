@@ -545,7 +545,8 @@ function getLhsConstraintHelper(
               istate.state,
               [{ parent: null, results: trueDecls }],
               "decls",
-              node.property
+              node.property,
+              istate.state.stack.at(-1)?.productMask
             );
           }
         }

@@ -1011,7 +1011,8 @@ function propagateTypes(
               state,
               [{ parent: null, results: [selfClassDecl] }],
               "decls",
-              last.property
+              last.property,
+              state.stack.at(-1)?.productMask
             );
             if (result) {
               const decls: StateNodeDecl[] = result.flatMap(

@@ -334,7 +334,13 @@ export function buildDataFlowGraph(
       if (!next || next.computed) {
         break;
       }
-      const nextResult = lookupNext(state, results, "decls", next.property);
+      const nextResult = lookupNext(
+        state,
+        results,
+        "decls",
+        next.property,
+        state.stack.at(-1)?.productMask
+      );
       if (!nextResult) break;
       results = nextResult;
       path.shift();

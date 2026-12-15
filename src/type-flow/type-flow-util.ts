@@ -381,7 +381,8 @@ export function findNextObjectType(
     istate.state,
     [{ parent: null, results: trueDecls }],
     "decls",
-    next.property
+    next.property,
+    istate.state.stack.at(-1)?.productMask
   );
   if (!results) return null;
   return results.reduce<ExactOrUnion>(

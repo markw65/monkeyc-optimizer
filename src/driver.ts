@@ -479,16 +479,20 @@ export async function driver() {
     if (sourceFiles.length) {
       for (const sourceFile of sourceFiles) {
         void log(`Starting ${sourceFile}`);
-        const diagnosticArray = await analyzeSourceFile(sourceFile, {
-          trustDeclaredTypes,
-          propagateTypes,
-          typeCheckLevel,
-          strictTypeCheck,
-          checkTypes,
-          checkBuildPragmas: true,
-          checkInvalidSymbols,
-          iterateOptimizer,
-        });
+        const diagnosticArray = await analyzeSourceFile(
+          sourceFile,
+          {
+            trustDeclaredTypes,
+            propagateTypes,
+            typeCheckLevel,
+            strictTypeCheck,
+            checkTypes,
+            checkBuildPragmas: true,
+            checkInvalidSymbols,
+            iterateOptimizer,
+          },
+          analyzeOnly !== false
+        );
         await Promise.allSettled(
           diagnosticArray.map((diagnostics, index) => {
             let started = false;
@@ -1066,7 +1070,11 @@ function trySim(
     });
 }
 
-async function analyzeSourceFile(sourceFile: string, config: BuildConfig) {
+async function analyzeSourceFile(
+  sourceFile: string,
+  config: BuildConfig,
+  analyzeOnly: boolean
+) {
   config = await getConfig(config);
   const source = await fs.readFile(sourceFile, "utf-8");
   const fnMap: FilesToOptimizeMap = {
@@ -1092,6 +1100,9 @@ async function analyzeSourceFile(sourceFile: string, config: BuildConfig) {
   );
 
   await log();
+  if (analyzeOnly) {
+    return [{}, state.diagnostics];
+  }
 
   const { diagnostics } = await optimizeMonkeyC(
     fnMap,
