@@ -32,6 +32,7 @@ import {
 import { runTaskInPool, startPool, stopPool } from "./worker-pool";
 import { parseXml } from "./xml-util";
 import { OutputPart, TerminalStatusManager } from "./terminal-manager";
+import { generateDebugProductinfo } from "./analysis";
 
 type JungleInfo = {
   jungle: string;
@@ -1067,7 +1068,7 @@ function trySim(
 
 async function analyzeSourceFile(sourceFile: string, config: BuildConfig) {
   config = await getConfig(config);
-  const source = (await fs.readFile(sourceFile)).toString();
+  const source = await fs.readFile(sourceFile, "utf-8");
   const fnMap: FilesToOptimizeMap = {
     [sourceFile]: {
       name: sourceFile,
@@ -1078,6 +1079,7 @@ async function analyzeSourceFile(sourceFile: string, config: BuildConfig) {
     },
   };
   await getFileASTs(fnMap);
+  const productInfo = await generateDebugProductinfo(fnMap);
   const manifestXML = parseXml(
     '<?xml version="1.0"?><iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq"/>'
   );
@@ -1085,7 +1087,8 @@ async function analyzeSourceFile(sourceFile: string, config: BuildConfig) {
     fnMap,
     {},
     manifestXML,
-    config ?? {}
+    config ?? {},
+    productInfo
   );
 
   await log();

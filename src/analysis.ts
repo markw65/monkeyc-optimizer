@@ -184,6 +184,13 @@ function getRecommendedBaseSourcePath(
   return results;
 }
 
+function getProductMask(productMap: Map<string, number>, product: string) {
+  const size = productMap.size;
+  const val = productMap.get(product) ?? (productMap.set(product, size), size);
+
+  return getOneProductMask(val);
+}
+
 export async function getProjectAnalysisHelper(
   targets: Target[],
   analysis: PreAnalysis | null,
@@ -198,18 +205,10 @@ export async function getProjectAnalysisHelper(
   const sourceKeys: Set<string> = new Set();
   const cache: GlobCache = new Map();
   const productMap = new Map<string, number>();
-  const productRevMap = new Map<number, string>();
-  const getProductMask = (product: string) => {
-    const size = productMap.size;
-    const val =
-      productMap.get(product) ??
-      (productRevMap.set(size, product), productMap.set(product, size), size);
 
-    return getOneProductMask(val);
-  };
   const addProducts = (info: TargetInfo, product?: string) => {
     if (!product) return;
-    info.products = info.products | getProductMask(product);
+    info.products = info.products | getProductMask(productMap, product);
   };
 
   const addTargetInfo = async (
@@ -480,4 +479,36 @@ export async function getFnMapAnalysis(
     typeMap,
     productInfo,
   };
+}
+
+export async function generateDebugProductinfo(
+  fnMap: FilesToOptimizeMap
+): Promise<ProductInfo | undefined> {
+  const devices = await getDeviceInfo();
+  const productMap = new Map<string, number>();
+  const excludeMap: ExcludeMap = new Map();
+  Object.values(fnMap).forEach((f) => {
+    const comments = f.ast?.comments;
+    if (!comments) return;
+    let productMask = 0n;
+    comments.forEach((comment) => {
+      if (comment.type !== "Line") return;
+      const match = comment.value.match(/^\s*@product\s+(\w+)\s*((\w|,)*)\s*$/);
+      if (!match) return;
+      const product = match[1];
+      if (!hasProperty(devices, product)) {
+        throw new Error(`Invalid product specified: ${product}`);
+      }
+      const mask = getProductMask(productMap, product);
+      productMask |= mask;
+      const excludes = match[2]?.split(/\s*,\s*/).filter((s) => s.length);
+      excludes?.forEach((exclude) => {
+        excludeMap.set(exclude, (excludeMap.get(exclude) ?? 0n) | mask);
+      });
+    });
+    if (productMask) {
+      f.productMask = productMask;
+    }
+  });
+  return productMap.size ? { devices, productMap, excludeMap } : undefined;
 }
