@@ -6,11 +6,7 @@ import {
   LookupDefinition,
   ProgramStateAnalysis,
 } from "../../src/optimizer-types";
-import {
-  assertArray,
-  create_product_program_analysis,
-  find_by_name,
-} from "./test-utils";
+import { assertArray, create_product_program_analysis } from "./test-utils";
 
 function memberName(node: mctree.Node): string {
   switch (node.type) {
@@ -99,6 +95,22 @@ function collectLookupResults(
   return found;
 }
 
+function getStringResults(
+  results: Map<string, false | LookupDefinition[] | null>,
+  key: string
+) {
+  const defs = results.get(key);
+  assertArray(defs, key);
+  return defs.flatMap((d) =>
+    d.results.map(
+      (r) =>
+        r.type === "VariableDeclarator" &&
+        r.node.init?.type === "Literal" &&
+        r.node.init.value
+    )
+  );
+}
+
 export function lookupExlusionTests() {
   describe("Product-masked lookup resolution", () => {
     it("resolves partial overrides across diamond DAG and deduplicates module fallbacks", async () => {
@@ -163,42 +175,36 @@ export function lookupExlusionTests() {
         "test.mc"
       );
 
-      const expectedAll = new Set(["$.MB2.B.K", "$.MB1.K"]);
-      const expected235 = new Set(["$.MB1.K"]);
-
-      const getStringResults = (
-        results: Map<string, false | LookupDefinition[] | null>,
-        key: string
-      ) => {
-        const defs = results.get(key);
-        assertArray(defs, key);
-        return defs.flatMap((d) =>
-          d.results.map(
-            (r) =>
-              r.type === "VariableDeclarator" &&
-              r.node.init?.type === "Literal" &&
-              r.node.init.value
-          )
-        );
-      };
-
-      // 1. All products active: fr245 resolves in MB2.B.K; fr235 & fr255 fall back to MB1.K (shadowing MD.K & Global K)
+      // All products active: fr245 resolves in MB2.B.K; fr235 & fr255 fall back to MB1.K (shadowing MD.K & Global K)
       const allResults = collectLookupResults(state, typeMap, "testAllPaths");
+      const expectedAll = new Set(["$.MB2.B.K", "$.MB1.K"]);
       for (const key of ["Identifier:K", "C.K", "x.K"]) {
         const decls = getStringResults(allResults, key);
         expect(decls.length, `${key} count`).to.equal(expectedAll.size);
         expect(new Set(decls), `${key} members`).to.deep.equal(expectedAll);
       }
 
-      // 2. Restricted to fr235: only MB1.K is found
+      // Restricted to fr235: only MB1.K is found
       const only235Results = collectLookupResults(
         state,
         typeMap,
         "testOnly235"
       );
+      const expected235 = new Set(["$.MB1.K"]);
       for (const key of ["Identifier:K", "C.K", "x.K"]) {
         const decls = getStringResults(only235Results, key);
         expect(new Set(decls), `${key} members`).to.deep.equal(expected235);
+      }
+      // Restricted to fr245: only MB2.B.K is found
+      const only245Results = collectLookupResults(
+        state,
+        typeMap,
+        "testOnly245"
+      );
+      const expected245 = new Set(["$.MB2.B.K"]);
+      for (const key of ["Identifier:K", "C.K", "x.K"]) {
+        const decls = getStringResults(only245Results, key);
+        expect(new Set(decls), `${key} members`).to.deep.equal(expected245);
       }
     });
 
@@ -236,24 +242,15 @@ export function lookupExlusionTests() {
 
       const results = collectLookupResults(state, typeMap, "testNested");
 
-      // Nested class resolves at Global scope (must NOT see Outer.K)
-      const nestedIdDeclsRaw = results.get("Identifier:K");
-      assertArray(nestedIdDeclsRaw, "Identifier:K");
-
-      const nestedIdDecls = nestedIdDeclsRaw.flatMap((d) => d.results);
-      expect(new Set(nestedIdDecls)).to.deep.equal(
-        new Set(find_by_name(state, "K"))
+      const decls = getStringResults(results, "Identifier:K");
+      expect(new Set(decls), `Identifier:K members`).to.deep.equal(
+        new Set(["global"])
       );
 
       // Outer.Inner.K resolves Inner.K (fr235) + Outer.K (fr245)
-      const modMemberDeclsRaw = results.get("Outer.Inner.K");
-      assertArray(modMemberDeclsRaw, "Outer.Inner.K");
-      const modMemberDecls = modMemberDeclsRaw.flatMap((d) => d.results);
-      expect(new Set(modMemberDecls)).to.deep.equal(
-        new Set([
-          ...find_by_name(state, "Outer.Inner.K"),
-          ...find_by_name(state, "Outer.K"),
-        ])
+      const outerInnerDecls = getStringResults(results, "Outer.Inner.K");
+      expect(new Set(outerInnerDecls)).to.deep.equal(
+        new Set(["inner_235", "outer_245"])
       );
     });
   });

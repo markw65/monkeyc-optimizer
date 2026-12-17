@@ -4,7 +4,6 @@ import {
   mctree,
   serializeMonkeyC,
 } from "@markw65/prettier-plugin-monkeyc";
-import { SingleTypeSpec } from "@markw65/prettier-plugin-monkeyc/build/estree-types";
 import * as fs from "fs/promises";
 import * as Prettier from "prettier";
 import { getLiteralNode, getNodeValue, hasProperty, traverseAst } from "./ast";
@@ -326,6 +325,19 @@ function filteredStateNodeDeclMask(
   return sn.productMask == null ? mask : sn.productMask & mask;
 }
 
+type CheckOneReturn = {
+  results: StateNodeDecl[] | null | false;
+} & (
+  | {
+      maybeMissingMask?: never;
+      definitelyMissingMask?: never;
+    }
+  | {
+      maybeMissingMask: bigint;
+      definitelyMissingMask: bigint;
+    }
+);
+
 function collectDerivedDecls(
   state: ProgramStateLive,
   ns: StateNode,
@@ -333,8 +345,9 @@ function collectDerivedDecls(
   decls: DeclKind,
   name: string,
   mask: bigint | undefined,
+  maybeMissingMask: bigint | undefined,
   result: StateNodeDecl[] | null | false
-): StateNodeDecl[] | null | false {
+): CheckOneReturn {
   // Only instance value declarations participate in runtime subclass dispatch
   if (
     !allowDerived ||
@@ -343,12 +356,17 @@ function collectDerivedDecls(
     !ns.descendantClassMask ||
     !hasProperty(state.allDeclarations, name)
   ) {
-    return result;
+    return {
+      results: result,
+      maybeMissingMask,
+      definitelyMissingMask: maybeMissingMask,
+    } as CheckOneReturn;
   }
   const cls = ns;
 
   let out: StateNodeDecl[] | undefined;
   const owners = state.allDeclarations[name];
+  let definitelyMissingMask = maybeMissingMask;
 
   for (let i = 0; i < owners.length; i++) {
     const owner = owners[i];
@@ -380,8 +398,14 @@ function collectDerivedDecls(
       ) {
         continue;
       }
-      if (mask != null && filteredStateNodeDeclMask(state, decl, mask) === 0n) {
-        continue;
+      if (mask != null) {
+        const extra = filteredStateNodeDeclMask(state, decl, mask);
+        if (extra === 0n) {
+          continue;
+        }
+        if (definitelyMissingMask != null) {
+          definitelyMissingMask &= ~extra;
+        }
       }
 
       if (!out) {
@@ -393,7 +417,12 @@ function collectDerivedDecls(
     }
   }
 
-  return out ?? result;
+  const found = out ?? result;
+  return {
+    results: found,
+    maybeMissingMask,
+    definitelyMissingMask,
+  } as CheckOneReturn;
 }
 
 function collectMatchingDecls(
@@ -475,13 +504,13 @@ function checkOne(
   node: mctree.Identifier,
   mask: bigint | undefined,
   allowDerived: boolean
-): StateNodeDecl[] | null | false {
+): CheckOneReturn {
   const ndecls = ns[decls];
 
   // Unmasked fast path (single-product build or non-product-scoped lookup)
   if (mask == null) {
     if (hasProperty(ndecls, node.name)) {
-      return ndecls[node.name];
+      return { results: ndecls[node.name] };
     }
     if (ns.type === "ClassDeclaration") {
       return collectDerivedDecls(
@@ -491,6 +520,7 @@ function checkOne(
         decls,
         node.name,
         mask,
+        mask,
         // First check if its defined in any super class
         checkOneUnmaskedSuper(ns, decls, node.name) ||
           // Then check if its visible at the point of declaration of the class or
@@ -499,15 +529,20 @@ function checkOne(
           false
       );
     }
-    return ns.type === "ModuleDeclaration"
-      ? lookupInContext(state, decls, node, ns) || false
-      : null;
+    const found =
+      ns.type === "ModuleDeclaration"
+        ? lookupInContext(state, decls, node, ns) || false
+        : null;
+    return { results: found };
   }
 
   if (mask === 0n) {
-    return ns.type === "ClassDeclaration" || ns.type === "ModuleDeclaration"
-      ? false
-      : null;
+    return {
+      results:
+        ns.type === "ClassDeclaration" || ns.type === "ModuleDeclaration"
+          ? false
+          : null,
+    };
   }
 
   const found: StateNodeDecl[] = [];
@@ -538,6 +573,7 @@ function checkOne(
         allowDerived,
         decls,
         node.name,
+        mask,
         mask,
         found
       );
@@ -570,11 +606,19 @@ function checkOne(
         }
       }
     }
-    return found.length ? found : false;
   }
 
   if (ns.type !== "ClassDeclaration") {
-    return found.length ? found : null;
+    const maybeMissingMask = remaining;
+    return {
+      results: found.length
+        ? found
+        : ns.type === "ModuleDeclaration"
+          ? false
+          : null,
+      maybeMissingMask,
+      definitelyMissingMask: maybeMissingMask,
+    };
   }
 
   // Try a linear walk of the class hierarchy to avoid all the ancilliary
@@ -633,6 +677,7 @@ function checkOne(
       decls,
       node.name,
       mask,
+      0n,
       found
     );
   }
@@ -698,6 +743,7 @@ function checkOne(
     decls,
     node.name,
     mask,
+    remaining,
     found.length ? found : false
   );
 }
@@ -897,16 +943,16 @@ export function lookupNext(
             return;
           }
         }
-        const res = checkOne(
+        const { results, ...rest } = checkOne(
           state,
           module,
           decls,
           property,
-          productMask,
+          productMask && filteredStateNodeDeclMask(state, module, productMask),
           false
         );
-        if (res) {
-          items.push({ parent: module, results: res });
+        if (results) {
+          items.push({ parent: module, results, ...rest });
         }
       });
     addToItems(lookupDef.results);
@@ -1072,7 +1118,7 @@ function lookupHelper(
             break;
         }
 
-        const results = checkOne(
+        const { results, ...rest } = checkOne(
           state,
           si,
           decls,
@@ -1103,7 +1149,7 @@ function lookupHelper(
                 return t;
               }, null)) ||
             si;
-          return [name || node.name, [{ parent, results }]];
+          return [name || node.name, [{ parent, results, ...rest }]];
         } else if (results === false) {
           break;
         }
@@ -1184,7 +1230,7 @@ function lookup(
   ignoreImports?: boolean
 ): LookupResult {
   const stack = maybeStack ?? state.stack;
-  const results = lookupHelper(
+  return lookupHelper(
     state,
     decls,
     node,
@@ -1194,37 +1240,6 @@ function lookup(
     ignoreImports,
     stack.at(-1)?.productMask
   );
-  if (!results[1]) return results;
-  if (state.productMask != null) {
-    for (let i = stack.length; ;) {
-      const pm = stack[--i].productMask;
-      if (pm != null) {
-        if (pm !== state.productMask) {
-          results[1] = results[1].filter((ld) => {
-            ld.results = ld.results.filter((sn) => {
-              if (!isStateNode(sn)) {
-                if (sn.type !== "EnumStringMember") {
-                  return true;
-                }
-                const enumDecl = state.enumMap?.get(sn);
-                if (!enumDecl) {
-                  return true;
-                }
-                sn = enumDecl;
-              }
-              return sn.productMask == null || (sn.productMask & pm) !== 0n;
-            });
-            return ld.results.length > 0;
-          });
-          if (results[1].length === 0) {
-            return [null, null];
-          }
-        }
-        break;
-      }
-    }
-  }
-  return results;
 }
 
 function lookupFromObjectType(
@@ -1241,9 +1256,16 @@ function lookupFromObjectType(
   for (let i = 0; i < entries.length; i++) {
     const { sn, exact } = entries[i];
     if (!isStateNode(sn)) continue;
-    const res = checkOne(state, sn, decls, property, mask, !exact);
-    if (res) {
-      items.push({ parent: sn, results: res });
+    const { results, ...rest } = checkOne(
+      state,
+      sn,
+      decls,
+      property,
+      mask && filteredStateNodeDeclMask(state, sn, mask),
+      !exact
+    );
+    if (results) {
+      items.push({ parent: sn, results, ...rest });
     }
   }
   return items.length ? items : null;
@@ -2310,7 +2332,7 @@ export function getApiFunctionInfo(
   state: ProgramState,
   func: FunctionStateNode
 ): FunctionInfo | false {
-  const processInterfaces = (tsp: SingleTypeSpec) => {
+  const processInterfaces = (tsp: mctree.SingleTypeSpec) => {
     if (tsp.type !== "TypeSpecPart" || tsp.callspec || tsp.generics) {
       return;
     }

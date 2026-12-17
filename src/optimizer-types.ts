@@ -162,6 +162,8 @@ export type ProgramStateStack = ProgramStateStackElem[];
 export type LookupDefinition = {
   parent: StateNode | null;
   results: StateNodeDecl[];
+  maybeMissingMask?: bigint;
+  definitelyMissingMask?: bigint;
 };
 export type LookupResult =
   [string, LookupDefinition[]] | [null, null] | [false, false];
