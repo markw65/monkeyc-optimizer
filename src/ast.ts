@@ -507,3 +507,9 @@ export function getLiteralNode(
   }
   return null;
 }
+
+declare module "@markw65/prettier-plugin-monkeyc/mctree" {
+  interface ModuleDeclaration {
+    productMask?: bigint;
+  }
+}

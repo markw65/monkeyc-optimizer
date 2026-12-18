@@ -21,7 +21,7 @@ import {
   xmlUtil,
 } from "./sdk-util";
 import { unzip7 } from "./unzip7";
-import { forEach, globa, globSome } from "./util";
+import { forEach, globa, globSome, pushUnique } from "./util";
 
 type JungleCache = {
   barrels?: Record<string, ResolvedJungle>;
@@ -156,7 +156,7 @@ function process_assignments(assignments: Assignment[], current: RawJungle) {
     // an assignment to a node overwrites its old value
     Object.keys(node).forEach((k) => delete node[k]);
     const process_list = (values: JNode[]) => {
-      for (let i = values.length; i--; ) {
+      for (let i = values.length; i--;) {
         const v = values[i];
         if (
           v.type === "QualifiedName" &&
@@ -221,7 +221,7 @@ function evaluate_locals(assignments: Assignment[]) {
     if (newLength === localsLength) break;
     localsLength = newLength;
     const process_list = (names: string[] | null, values: JNode[]) => {
-      for (let i = values.length; i--; ) {
+      for (let i = values.length; i--;) {
         const v = values[i];
         if (v.type === "Compound") {
           process_list(null, v.values);
@@ -288,7 +288,7 @@ function resolve_node_list(state: RawJungle, list: RawJungleValue) {
   if (!Array.isArray(list)) {
     throw new Error("Expected an array");
   }
-  for (let i = list.length; i--; ) {
+  for (let i = list.length; i--;) {
     const v = list[i];
     if (typeof v === "string" || Array.isArray(v)) continue;
     if (v.type === "Compound") {
@@ -645,6 +645,16 @@ async function read_resource_files(targets: Target[], cache: JungleCache) {
       return resourceGroupPromises[key];
     })
   );
+
+  Object.values(resourceGroups).forEach((rg) => {
+    Object.values(rg.resourceMap).forEach((rez) => {
+      if (!rez.products) {
+        rez.products = [...rg.products];
+      } else {
+        rg.products.forEach((p) => pushUnique(rez.products!, p));
+      }
+    });
+  });
   return { resources, resourceGroups };
 }
 
@@ -1016,7 +1026,10 @@ type JungleInfoBase = {
   devices: DeviceInfo;
 };
 
-export type JungleResourceMap = Record<string, xmlUtil.Document>;
+export type JungleResourceMap = Record<
+  string,
+  xmlUtil.Document & { products?: string[] }
+>;
 
 // The result of parsing an application's jungle file
 export type ResolvedJungle = JungleInfoBase & {

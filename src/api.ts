@@ -1327,6 +1327,9 @@ export function computeProductMask(
 ) {
   if (!excludeMap || mask == null) return mask;
   let m = mask;
+  if ("productMask" in n && n.productMask != null) {
+    m &= n.productMask;
+  }
   n.attrs?.attributes?.elements.forEach((e) => {
     if (e.type !== "UnaryExpression") return;
     const exclude = excludeMap.get(e.argument.name);
