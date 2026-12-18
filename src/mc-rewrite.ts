@@ -96,6 +96,7 @@ import {
 import { cleanupUnusedVars } from "./unused-exprs";
 import { AwaitedError, pushUnique } from "./util";
 import { renameIdentifier, renameVariable } from "./variable-renamer";
+import { reportMissingSymbols } from "./missing-symbols";
 
 /*
  * Map each name to the list of StateNodes that declare that
@@ -482,97 +483,6 @@ export async function analyze(
   state.exposed = state.nextExposed;
   state.nextExposed = {};
   return state;
-}
-
-export async function reportMissingSymbols(
-  state: ProgramStateAnalysis,
-  config?: BuildConfig
-) {
-  const diagnosticType =
-    config?.checkInvalidSymbols !== "OFF"
-      ? config?.checkInvalidSymbols || "WARNING"
-      : null;
-  const compiler2DiagnosticType =
-    config?.checkCompilerLookupRules !== "OFF"
-      ? config?.checkCompilerLookupRules || "WARNING"
-      : null;
-  if (
-    diagnosticType &&
-    !config?.compilerOptions?.includes("--Eno-invalid-symbol")
-  ) {
-    const checkTypes = config?.checkTypes?.toLowerCase() !== "off";
-    const report = (ast: mctree.Program) =>
-      visitReferences(state, ast, null, false, (node, results, error) => {
-        if (state.top().sn.productMask === 0n) {
-          // This function isn't included in any build, so ignore any errors
-          return;
-        }
-        if (node.type === "BinaryExpression" && node.operator === "has") {
-          // Its not an error to check whether a property exists...
-          return undefined;
-        }
-        if (!error) {
-          if (
-            state.sdkVersion === 4001006 &&
-            compiler2DiagnosticType &&
-            node.type === "MemberExpression" &&
-            (node.object.type === "Identifier" ||
-              node.object.type === "MemberExpression") &&
-            results.some((result) => {
-              const parent = result.parent;
-              if (!parent || parent.type !== "ClassDeclaration") {
-                return false;
-              }
-              return result.results.some((sn) => {
-                switch (sn.type) {
-                  case "VariableDeclarator":
-                  case "FunctionDeclaration":
-                    return (
-                      sn.attributes &
-                      (StateNodeAttributes.PRIVATE |
-                        StateNodeAttributes.PROTECTED)
-                    );
-                }
-                return false;
-              });
-            })
-          ) {
-            diagnostic(
-              state,
-              node,
-              formatAstLongLines(node).then(
-                (nodeStr) =>
-                  `The expression ${nodeStr} will fail at runtime using sdk-4.1.6`
-              ),
-              compiler2DiagnosticType
-            );
-          }
-          return undefined;
-        }
-        if (state.inType) {
-          if (
-            !checkTypes ||
-            (node.type === "Identifier" && node.name.match(/^Void|Null$/))
-          ) {
-            return undefined;
-          }
-        }
-        diagnostic(
-          state,
-          node,
-          formatAstLongLines(node).then(
-            (nodeStr) => `Undefined symbol ${nodeStr}`
-          ),
-          diagnosticType
-        );
-        return false;
-      });
-
-    for (const v of Object.values(state.fnMap)) {
-      v.ast && (await report(v.ast));
-    }
-    state.rezAst && (await report(state.rezAst));
-  }
 }
 
 function compareLiteralLike(a: mctree.Node, b: mctree.Node) {

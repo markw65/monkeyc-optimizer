@@ -574,7 +574,7 @@ function checkOne(
         decls,
         node.name,
         mask,
-        mask,
+        0n,
         found
       );
     }
@@ -1695,34 +1695,46 @@ function stateFuncs() {
                 );
                 node.declarations.forEach((decl) => {
                   const name = variableDeclarationName(decl.id);
+                  let vsn: VariableStateNode | null | undefined;
                   if (!hasProperty(decls, name)) {
                     decls[name] = [];
-                  } else if (
-                    decls[name].find(
-                      (n) => (isStateNode(n) ? n.node : n) === decl
-                    )
-                  ) {
-                    return;
+                  } else {
+                    vsn = decls[name].find(
+                      (n: {
+                        type: string;
+                        node?: unknown;
+                      }): n is VariableStateNode => n.node === decl
+                    );
                   }
-                  decl.kind = node.kind;
-                  const vsn: VariableStateNode = {
-                    type: "VariableDeclarator",
-                    node: decl,
-                    name,
-                    fullName: parent.fullName + "." + name,
-                    stack,
-                    attributes: stateNodeAttrs(node.attrs),
-                    productMask,
-                  };
-                  decls[name].push(vsn);
-                  if (node.kind === "const") {
-                    if (!hasProperty(this.index, name)) {
-                      this.index[name] = [];
+                  if (!vsn) {
+                    decl.kind = node.kind;
+                    vsn = {
+                      type: "VariableDeclarator",
+                      node: decl,
+                      name,
+                      fullName: parent.fullName + "." + name,
+                      stack,
+                      attributes: stateNodeAttrs(node.attrs),
+                      productMask,
+                    };
+                    decls[name].push(vsn);
+                    if (node.kind === "const") {
+                      if (!hasProperty(this.index, name)) {
+                        this.index[name] = [];
+                      }
+                      pushUnique(this.index[name], parent);
+                      this.allCached?.add(vsn);
                     }
-                    pushUnique(this.index[name], parent);
-                    this.allCached?.add(vsn);
+                  }
+                  if (decl.init && productMask !== parentMask) {
+                    this.stack.push({ sn: vsn, productMask });
+                    this.traverse(decl.init);
+                    this.stack.pop();
                   }
                 });
+                if (productMask !== parentMask) {
+                  return [];
+                }
                 break;
               }
               case "EnumStringBody": {

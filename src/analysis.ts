@@ -7,7 +7,8 @@ import {
 } from "./api";
 import { JungleQualifier, JungleResourceMap, Target } from "./jungles";
 import { manifestProducts } from "./manifest";
-import { analyze, getFileASTs, reportMissingSymbols } from "./mc-rewrite";
+import { analyze, getFileASTs } from "./mc-rewrite";
+import { reportMissingSymbols } from "./missing-symbols";
 import {
   Analysis,
   BuildConfig,
@@ -456,11 +457,11 @@ export async function getFnMapAnalysis(
     productInfo
   );
   state.analysisOnly = true;
-  if (Object.values(fnMap).every(({ ast }) => ast != null)) {
-    await reportMissingSymbols(state, options);
-  }
 
   const typeMap = await analyze_module_types(state);
+  if (Object.values(fnMap).every(({ ast }) => ast != null)) {
+    await reportMissingSymbols(state, options, typeMap);
+  }
 
   const diagnostics: Record<string, Diagnostic[]> | undefined =
     state.diagnostics && (await resolveDiagnosticsMap(state.diagnostics));

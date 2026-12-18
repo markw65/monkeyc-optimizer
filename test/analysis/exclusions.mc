@@ -51,3 +51,45 @@ function bar() as Boolean {
         return 42;
     }
 }
+
+class A {
+    function maybeFunc() as Number {
+        return 42;
+    }
+}
+
+class B1 {
+    (:not235)
+    function maybeFunc() as Number {
+        return 24;
+    }
+}
+
+(:not235)
+class B2 {
+    function maybeFunc() as Number {
+        return 24;
+    }
+}
+
+(:not235)
+function getB2() as B2 {
+    return new B2();
+}
+
+function getB2() as Null {
+    return null;
+}
+
+function testAB1(ab as A or B1) as Number {
+    // @expect "Symbol ab.maybeFunc may be undefined"
+    return ab.maybeFunc();
+}
+
+function testAB2() as Number {
+    var ab = getB2();
+    if (ab == null) {
+        ab = new A();
+    }
+    return ab.maybeFunc();
+}
