@@ -7,6 +7,10 @@ export function getProductFullMask(productInfo: ProductInfo) {
   return (1n << BigInt((productInfo.productMap.bits ?? 0) * 2)) - 1n;
 }
 
+export function getOneProductMask(bit: number) {
+  return 3n << BigInt(bit * 2);
+}
+
 export function getMaskForProduct(
   productInfo: ProductInfo,
   product: string,

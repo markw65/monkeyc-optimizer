@@ -306,6 +306,8 @@ export type ProductInfo = {
   excludeMap: ExcludeMap;
   productMap: Map<string, { id: number; ciqs: number[] }> & { bits?: number };
   devices: DeviceInfo;
+  productOverrides: Map<mctree.Node, bigint>;
+  productOverrideSets: Map<mctree.Node, Set<mctree.Node>>;
 };
 
 export type PreAnalysis = {

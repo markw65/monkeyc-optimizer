@@ -82,7 +82,7 @@ function getB2() as Null {
 }
 
 function testAB1(ab as A or B1) as Number {
-    // @expect "Symbol ab.maybeFunc may be undefined"
+    // @expect "'ab.maybeFunc' may be undefined"
     return ab.maybeFunc();
 }
 

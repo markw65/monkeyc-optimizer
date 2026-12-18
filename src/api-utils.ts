@@ -24,6 +24,9 @@ export function categorizeLookupResults(
   let definitelyMissingMask = productMask;
   let maybeMissingMask = 0n;
   for (const ld of results) {
+    if (!ld.parent && !ld.results.length) {
+      maybeMissingMask |= productMask;
+    }
     const dm = ld.definitelyMissingMask;
     const mm = ld.maybeMissingMask;
     if (dm != null) {

@@ -202,6 +202,8 @@ export async function getProjectAnalysisHelper(
     productMap: new Map(),
     excludeMap: new Map(),
     devices,
+    productOverrides: new Map(),
+    productOverrideSets: new Map(),
   };
 
   const addProducts = (info: TargetInfo, product?: string) => {
@@ -479,6 +481,8 @@ export async function generateDebugProductinfo(
     devices: await getDeviceInfo(),
     excludeMap: new Map(),
     productMap: new Map(),
+    productOverrides: new Map(),
+    productOverrideSets: new Map(),
   };
   Object.values(fnMap).forEach((f) => {
     if (f.parserError) throw f.parserError;

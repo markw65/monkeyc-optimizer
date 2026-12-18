@@ -8,6 +8,7 @@ import {
   lookupNext,
   variableDeclarationName,
 } from "../api";
+import { isSubclassOf, isSuperclassOf } from "../class-utils";
 import {
   Event,
   EventDecl,
@@ -23,20 +24,24 @@ import {
   VariableStateNode,
 } from "../optimizer-types";
 import { AwaitedError, forEach, log, map, some } from "../util";
+import { couldBe } from "./could-be";
 import { InterpState } from "./interp";
 import { intersection } from "./intersection-type";
 import { subtypeOf } from "./sub-type";
 import {
+  ClassType,
   ExactOrUnion,
   TypeTag,
+  cloneType,
+  getObjectValue,
   getStateNodeDeclsWithExactFromType,
+  getUnionComponent,
   isExact,
+  setUnionComponent,
   typeFromObjectLiteralKey,
   typeFromTypeStateNodes,
 } from "./types";
-import { unionInto } from "./union-type";
-import { isSubclassOf, isSuperclassOf } from "../class-utils";
-import { couldBe } from "./could-be";
+import { clearValuesUnder, union, unionInto } from "./union-type";
 
 export { TypeFlowBlock };
 
@@ -145,10 +150,9 @@ export function sourceLocation(loc: mctree.SourceLocation | null | undefined) {
 
 export function printBlockHeader(block: TypeFlowBlock) {
   void log(
-    block.order,
-    `(${block.node?.loc?.source || "??"}:${
+    `Block: ${block.order} (${block.node?.type ?? "<unknown>"} ${block.node?.loc?.source || "??"}:${
       block.node?.loc?.start.line || "??"
-    })`,
+    }:${block.node?.loc?.start.column || "??"})`,
     `Preds: ${(block.preds || [])
       .map((block) => (block as TypeFlowBlock).order)
       .join(", ")}`
@@ -364,30 +368,96 @@ export function findObjectDeclsByProperty(
 }
 
 export function refineObjectTypeByDecls(
-  istate: InterpState,
+  state: ProgramStateAnalysis,
   object: ExactOrUnion,
   trueDecls: StateNode[]
 ) {
-  const refinedType = typeFromTypeStateNodes(istate.state, trueDecls);
+  const refinedType = typeFromTypeStateNodes(state, trueDecls);
   return intersection(object, refinedType);
 }
 
+export function subtractTypeForNotHas(
+  original: ExactOrUnion,
+  possible: ExactOrUnion
+) {
+  if (
+    original.type & TypeTag.Class &&
+    possible.type & TypeTag.Object &&
+    possible.value
+  ) {
+    const objType = getObjectValue(possible);
+    if (objType?.klass) {
+      possible = union(possible, objType.klass);
+    }
+  }
+
+  const refined = cloneType(original);
+  const tag = refined.type & possible.type & ~(TypeTag.Class | TypeTag.Object);
+  clearValuesUnder(refined, tag, true);
+  if (
+    refined.value &&
+    refined.type & possible.type & (TypeTag.Class | TypeTag.Object)
+  ) {
+    const objType = getObjectValue(possible);
+    const classes = objType?.klass.value;
+    if (classes) {
+      const classSet = new Set(Array.isArray(classes) ? classes : [classes]);
+      const simplifyClassType = (ct: ClassType): ClassType | null => {
+        if (ct.value) {
+          const remainingClasses = (
+            Array.isArray(ct.value) ? ct.value : [ct.value]
+          ).filter((c) => !classSet.has(c));
+          return remainingClasses.length
+            ? { type: TypeTag.Class, value: remainingClasses }
+            : null;
+        }
+        return ct;
+      };
+      const originalObjValue = getObjectValue(refined);
+      if (originalObjValue?.klass) {
+        const newKlass = simplifyClassType(originalObjValue.klass);
+        if (newKlass) {
+          setUnionComponent(refined, TypeTag.Object, {
+            ...originalObjValue,
+            klass: newKlass,
+          });
+        } else {
+          clearValuesUnder(refined, TypeTag.Object, true);
+        }
+      }
+      const originalClassValue = getUnionComponent(refined, TypeTag.Class);
+      if (originalClassValue) {
+        const newClassValue = simplifyClassType({
+          type: TypeTag.Class,
+          value: originalClassValue,
+        });
+        if (newClassValue?.value) {
+          setUnionComponent(refined, TypeTag.Class, newClassValue.value);
+        } else {
+          clearValuesUnder(refined, TypeTag.Class, true);
+        }
+      }
+    }
+  }
+  return refined;
+}
+
 export function findNextObjectType(
-  istate: InterpState,
+  state: ProgramStateAnalysis,
   trueDecls: StateNode[],
   next: mctree.DottedMemberExpression
 ) {
   const results = lookupNext(
-    istate.state,
+    state,
     [{ parent: null, results: trueDecls }],
     "decls",
     next.property,
-    istate.state.stack.at(-1)?.productMask
+    state.stack.at(-1)?.productMask
   );
   if (!results) return null;
   return results.reduce<ExactOrUnion>(
     (cur, lookupDefn) => {
-      unionInto(cur, typeFromTypeStateNodes(istate.state, lookupDefn.results));
+      unionInto(cur, typeFromTypeStateNodes(state, lookupDefn.results));
       return cur;
     },
     { type: TypeTag.Never }
@@ -395,19 +465,19 @@ export function findNextObjectType(
 }
 
 export function resolveDottedMember(
-  istate: InterpState,
+  state: ProgramStateAnalysis,
   object: ExactOrUnion,
   next: mctree.DottedMemberExpression
 ) {
   const [objDecls, trueDecls] = findObjectDeclsByProperty(
-    istate.state,
+    state,
     object,
     next.property
   );
   if (!objDecls) return null;
-  const property = findNextObjectType(istate, trueDecls, next);
+  const property = findNextObjectType(state, trueDecls, next);
   if (!property) return null;
-  const type = refineObjectTypeByDecls(istate, object, objDecls);
+  const type = refineObjectTypeByDecls(state, object, objDecls);
   const mayThrow = !subtypeOf(object, type);
   return { mayThrow, object: type, property };
 }

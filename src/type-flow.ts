@@ -1,18 +1,23 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import assert from "node:assert";
 import {
+  computeProductMask,
   formatAstLongLines,
   handleImportUsing,
   hasProperty,
   isClassVariable,
   isLocal,
   isLookupCandidate,
+  isStateNode,
+  lookupFromObjectType,
   lookupNext,
   popRootNode,
   pushRootNode,
   traverseAst,
 } from "./api";
+import { SymbolStatus, categorizeLookupResults } from "./api-utils";
 import { cloneDeep, withLoc, withLocDeep } from "./ast";
+import { isSubclassOf, isSuperclassOf } from "./class-utils";
 import { RootStateNode, getPostOrder } from "./control-flow";
 import {
   DataflowQueue,
@@ -40,6 +45,7 @@ import {
   ClassStateNode,
   FunctionStateNode,
   ProgramStateAnalysis,
+  StateNode,
   StateNodeAttributes,
   StateNodeDecl,
 } from "./optimizer-types";
@@ -85,6 +91,7 @@ import {
 import {
   ExactOrUnion,
   ObjectLikeTagsConst,
+  ObjectType,
   SingletonTypeTagsConst,
   TypeTag,
   arrayLiteralKeyFromExpr,
@@ -109,7 +116,6 @@ import {
   unionInto,
 } from "./type-flow/union-type";
 import { every, forEach, log, map, reduce, some } from "./util";
-import { isSubclassOf, isSuperclassOf } from "./class-utils";
 
 const logging = true;
 
@@ -149,6 +155,14 @@ export function buildTypeInfo(
 ): { istate?: InterpState; funcInfoChanged?: boolean } {
   if (!root.node?.body || !root.stack) return {};
   const logThisRun = logging && loggingEnabledFor("TYPEFLOW_FUNC", root);
+  const productInfo = state.productInfo;
+  if (productInfo) {
+    const overrideNodes = productInfo.productOverrideSets.get(rootNode);
+    if (overrideNodes) {
+      productInfo.productOverrideSets.delete(rootNode);
+      overrideNodes?.forEach((n) => productInfo.productOverrides.delete(n));
+    }
+  }
   while (true) {
     const { graph } = buildDataFlowGraph(
       state,
@@ -310,6 +324,8 @@ type TypeState = {
   // Ownership model:
   // Fully owned by this TypeState. Always safe to modify in place.
   liveCopyPropEvents?: Map<EventDecl | null, Set<TypeStateKey>>;
+
+  productMask?: bigint;
 };
 
 function addEquiv(ts: TypeStateMap, key: TypeStateKey, equiv: TypeStateKey) {
@@ -564,6 +580,14 @@ function mergeTypeState(
   delete to.trackedMemberDecls;
   delete to.liveCopyPropEvents;
 
+  if (to.productMask != null) {
+    if (from.productMask == null) {
+      delete to.productMask;
+    } else {
+      to.productMask |= from.productMask;
+    }
+  }
+
   let changes = false;
   to.map.forEach((tov, k) => {
     const fromv = from.map.get(k);
@@ -650,6 +674,9 @@ function printBlockState(block: TypeFlowBlock, state: TypeState, indent = "") {
   if (!state) {
     void log(indent + "Not visited!");
     return;
+  }
+  if (state.productMask != null) {
+    void log(`productMask: ${state.productMask.toString(16)}`);
   }
   state.map.forEach((value, key) => {
     void log(
@@ -776,12 +803,20 @@ function propagateTypes(
   const order = getPostOrder(graph).reverse() as TypeFlowBlock[];
   const queue = new DataflowQueue();
 
+  const rootTop = root.stack?.at(-1);
+
+  const rootProductMask = computeProductMask(
+    root.node!,
+    state,
+    rootTop?.productMask
+  );
+
   const rootFunc = root.type === "FunctionDeclaration" ? root : null;
   if (rootFunc) {
     delete rootFunc.next_info;
   }
   const isStatic = !!(root.attributes & StateNodeAttributes.STATIC);
-  const klass = root.stack?.[root.stack?.length - 1].sn;
+  const klass = rootTop?.sn;
   const selfClassDecl =
     klass && klass.type === "ClassDeclaration" ? klass : null;
   const uninitClassDecls =
@@ -803,11 +838,13 @@ function propagateTypes(
   });
 
   if (logThisRun) {
+    void log(`==== ${root.fullName} - Raw Graph ====`);
     order.forEach((block) => {
       printBlockHeader(block);
       printBlockEvents(block);
       printBlockTrailer(block);
     });
+    void log(`\n\n==== ${root.fullName} - Propagating types ====`);
   }
 
   function withNull(type: ExactOrUnion) {
@@ -841,15 +878,15 @@ function propagateTypes(
           next = value.obj[me.property.name];
         } else {
           const [objDecls, trueDecls] = findObjectDeclsByProperty(
-            istate.state,
+            state,
             cur,
             me.property
           );
           if (!objDecls) {
             return null;
           }
-          cur = refineObjectTypeByDecls(istate, cur, objDecls);
-          next = findNextObjectType(istate, trueDecls, me);
+          cur = refineObjectTypeByDecls(state, cur, objDecls);
+          next = findNextObjectType(state, trueDecls, me);
         }
       } else {
         let byteArray = false;
@@ -1012,7 +1049,7 @@ function propagateTypes(
               [{ parent: null, results: [selfClassDecl] }],
               "decls",
               last.property,
-              state.stack.at(-1)?.productMask
+              rootProductMask
             );
             if (result) {
               const decls: StateNodeDecl[] = result.flatMap(
@@ -1265,7 +1302,7 @@ function propagateTypes(
     let calleeResult = null as ExactOrUnion | null;
     let effectFree = true;
     forEach(callees, (callee) => {
-      const info = sysCallInfo(istate.state, callee);
+      const info = sysCallInfo(state, callee);
       if (!info) {
         effectFree = false;
         return;
@@ -1533,6 +1570,99 @@ function propagateTypes(
             setStateEvent(tmpState, event.left, result, UpdateKind.None);
             return tmpState;
           }
+          break;
+        }
+        case FlowKind.HAS:
+        case FlowKind.NOTHAS: {
+          const symbol_id =
+            event.right_node.type === "UnaryExpression" &&
+            event.right_node.operator === ":"
+              ? event.right_node.argument
+              : null;
+          if (!symbol_id) break;
+          const left = getStateType(curState, event.left);
+          const productMask = curState.productMask;
+          const results = lookupFromObjectType(
+            state,
+            left,
+            "decls",
+            symbol_id,
+            productMask,
+            true
+          );
+          const { status, definitelyMissingMask, maybeMissingMask } =
+            categorizeLookupResults(productMask, results);
+          const isHasLike = truthy === (event.kind === FlowKind.HAS);
+          if (
+            productMask == null ||
+            definitelyMissingMask == null ||
+            maybeMissingMask == null ||
+            !results
+          ) {
+            return isHasLike && !results ? false : null;
+          }
+          if (isHasLike) {
+            if (status === SymbolStatus.IsUndefinedForAllProducts) {
+              return false;
+            }
+          } else {
+            if (status === SymbolStatus.Good) {
+              return false;
+            }
+          }
+          const newState = cloneTypeState(curState);
+          let trueDecls: StateNode[];
+          if (isHasLike) {
+            newState.productMask = productMask & ~definitelyMissingMask!;
+            trueDecls = results.flatMap((result) => {
+              if (!result.parent) return [];
+              const mask = result.parent.productMask ?? productMask;
+              if (mask === definitelyMissingMask) return [];
+              if (result.parent.type === "ClassDeclaration") {
+                const extra = result.results.flatMap((r) => {
+                  if (!isStateNode(r)) {
+                    if (r.type !== "EnumStringMember") return [];
+                    const sn = state.enumMap?.get(r);
+                    if (!sn) return [];
+                    r = sn;
+                  }
+                  return r.stack?.at(-1)?.sn ?? [];
+                });
+                if (extra.length) {
+                  return extra;
+                }
+              }
+              return result.parent;
+            });
+          } else {
+            newState.productMask = maybeMissingMask!;
+            const declSet = new Set<StateNode>(
+              getStateNodeDeclsFromType(state, left)
+            );
+            results.forEach(
+              (result) =>
+                result.parent &&
+                // note 0n or null - in either case there were no valid results
+                // for this parent
+                !result.maybeMissingMask &&
+                declSet.delete(result.parent)
+            );
+            trueDecls = Array.from(declSet);
+          }
+          const trueType = typeFromTypeStateNodes(state, trueDecls, true);
+          if (trueType.type & TypeTag.Class) {
+            const klass = getUnionComponent(trueType, TypeTag.Class);
+            if (klass) {
+              const obj: ObjectType = {
+                type: TypeTag.Object,
+                value: { klass: { type: TypeTag.Class, value: klass } },
+              };
+              unionInto(trueType, obj);
+            }
+          }
+          const refinedType = intersection(left, trueType);
+          setStateEvent(newState, event.left, refinedType, UpdateKind.None);
+          return newState;
         }
       }
       return null;
@@ -1633,13 +1763,13 @@ function propagateTypes(
         switch (event.node.type) {
           case "ImportModule":
           case "Using":
-            handleImportUsing(istate.state, event.node);
+            handleImportUsing(state, event.node);
             break;
           case "ModuleDeclaration":
           case "Program":
             if (event.stack) {
-              istate.state.stack = event.stack;
-              istate.state.stack = istate.state.stackClone();
+              state.stack = event.stack;
+              state.stack = state.stackClone();
             }
             break;
         }
@@ -1922,7 +2052,7 @@ function propagateTypes(
           const affected = curState.trackedMemberDecls?.get(decl.name);
           if (affected) {
             const objType = typeFromTypeStateNodes(
-              istate.state,
+              state,
               map(
                 event.decl,
                 (decl) =>
@@ -2167,6 +2297,10 @@ function propagateTypes(
   };
 
   blockStates[0] = { map: new Map(), visits: 0 };
+  if (rootProductMask != null) {
+    blockStates[0].productMask = rootProductMask;
+  }
+
   const head = blockStates[0];
   if (uninitClassDecls?.size) head.inited = new Set();
   if (root.type === "FunctionDeclaration") {
@@ -2236,7 +2370,36 @@ function propagateTypes(
     }
   });
 
-  order.forEach((block) =>
+  const productOverrides = state.productInfo?.productOverrides;
+  let productOverridesSet: Set<mctree.Node> | undefined;
+  if (productOverrides) {
+    productOverridesSet = new Set();
+  }
+  order.forEach((block) => {
+    if (rootProductMask != null && block.node) {
+      const targetProductMask =
+        block.order == null
+          ? 0n
+          : (blockStates[block.order!]?.productMask ?? 0n);
+
+      // if there are no preds with product masks, and this block's productMask
+      // isn't the module's product mask, or at least one pred has a different
+      // product mask, mark this block's node.
+      if (
+        (rootProductMask !== targetProductMask &&
+          !block.preds?.some(
+            (p) => blockStates[(p as TypeFlowBlock).order!]?.productMask != null
+          )) ||
+        block.preds?.some((p) => {
+          const predMask =
+            blockStates[(p as TypeFlowBlock).order ?? -1]?.productMask ?? 0n;
+          return predMask !== targetProductMask;
+        })
+      ) {
+        productOverrides?.set(block.node, targetProductMask);
+        productOverridesSet?.add(block.node);
+      }
+    }
     block.events?.forEach((event) => {
       if (event.type !== "ref") return;
       forEach(event.decl, (decl) => {
@@ -2276,10 +2439,14 @@ function propagateTypes(
           dependencies.set(root, (dep ?? 0) | DependencyFlags.Type);
         }
       });
-    })
-  );
+    });
+  });
+  if (productOverridesSet?.size) {
+    state.productInfo!.productOverrideSets.set(root.node!, productOverridesSet);
+  }
 
   if (logThisRun) {
+    void log(`\n\n==== ${root.fullName} - After propagation ====`);
     order.forEach((block) => {
       printBlockHeader(block);
       printBlockState(block, blockStates[block.order!]);

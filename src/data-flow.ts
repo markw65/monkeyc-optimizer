@@ -140,6 +140,8 @@ export enum FlowKind {
   LEFT_FALSEY,
   INSTANCEOF,
   NOTINSTANCE,
+  HAS,
+  NOTHAS,
 }
 
 /*
@@ -184,8 +186,22 @@ export interface FlowEventInstanceof extends BaseEvent {
   right_node?: undefined;
 }
 
+export interface FlowEventHas extends BaseEvent {
+  type: "flw";
+  node: mctree.BinaryExpression;
+  decl?: undefined;
+  kind: FlowKind.HAS | FlowKind.NOTHAS;
+  left: EventDecl;
+  left_node: mctree.Expression;
+  right_node: mctree.UnaryExpression;
+}
+
 export type FlowEvent =
-  FlowEventDecl | FlowEventNode | FlowEventTruthy | FlowEventInstanceof;
+  | FlowEventDecl
+  | FlowEventNode
+  | FlowEventTruthy
+  | FlowEventInstanceof
+  | FlowEventHas;
 
 export interface ExnEvent extends BaseEvent {
   type: "exn";
@@ -734,6 +750,24 @@ function getFlowEvent(
             mayThrow: false,
           };
         }
+      } else if (node.operator === "has") {
+        if (
+          node.right.type === "UnaryExpression" &&
+          node.right.operator === ":"
+        ) {
+          const left = findDecl(node.left);
+          return (
+            left && {
+              type: "flw",
+              node,
+              kind: FlowKind.HAS,
+              mayThrow: true,
+              left,
+              left_node: node.left,
+              right_node: node.right,
+            }
+          );
+        }
       } else if (node.operator === "!=" || node.operator === "==") {
         const left = findDecl(node.left);
         const right = findDecl(node.right);
@@ -800,6 +834,12 @@ function getFlowEvent(
             break;
           case FlowKind.NOTINSTANCE:
             event.kind = FlowKind.INSTANCEOF;
+            break;
+          case FlowKind.HAS:
+            event.kind = FlowKind.NOTHAS;
+            break;
+          case FlowKind.NOTHAS:
+            event.kind = FlowKind.HAS;
             break;
           default:
             return null;

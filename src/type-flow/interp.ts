@@ -8,7 +8,7 @@ import {
   lookupByFullName,
   lookupNext,
 } from "../api";
-import { isExpression, traverseAst } from "../ast";
+import { isExpression, isStatement, traverseAst } from "../ast";
 import { RootStateNode } from "../control-flow";
 import { unhandledType } from "../data-flow";
 import { findCalleesForNew } from "../function-info";
@@ -304,6 +304,13 @@ export function evaluate(istate: InterpState, root: mctree.Node) {
     return istate.post ? istate.post(node) : null;
   };
   const pre = (node: mctree.Node): null | false | (keyof mctree.NodeAll)[] => {
+    const override = istate.state.productInfo?.productOverrides.get(node);
+    if (override != null) {
+      istate.state.top().productMask = override;
+    }
+    if (isStatement(node) && istate.state.top().productMask === 0n) {
+      return false;
+    }
     const ret = preEvaluate(istate, node);
     if (ret) return ret;
     switch (node.type) {
@@ -616,7 +623,7 @@ function pushScopedNameType(
     ) {
       const objectType = deEnumerate(object.value);
       istate.typeMap.set(node.object, objectType);
-      const resolved = resolveDottedMember(istate, objectType, node);
+      const resolved = resolveDottedMember(istate.state, objectType, node);
       if (resolved) {
         result = resolved.property;
         if (resolved.mayThrow) {

@@ -740,7 +740,7 @@ export function typeFromSingleTypeSpec(
             level || "WARNING"
           );
         }
-        return { type: TypeTag.Any };
+        return { type: TypeTag.Never };
       }
       const resultType = results.reduce<ExactOrUnion>(
         (cur, lookupDefn) => {
