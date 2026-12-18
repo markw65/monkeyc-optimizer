@@ -1,6 +1,6 @@
 import { default as MonkeyC, mctree } from "@markw65/prettier-plugin-monkeyc";
 import { ParserOptions } from "prettier";
-import { diagnostic, getOneProductMask } from "./api";
+import { diagnostic } from "./api";
 import {
   adjustLoc,
   hasProperty,
@@ -14,6 +14,7 @@ import {
 } from "./ast";
 import { JungleResourceMap } from "./jungles";
 import { ProgramState } from "./optimizer-types";
+import { getMaskForProduct } from "./product-helpers";
 import { xmlUtil } from "./sdk-util";
 
 type Visit = (
@@ -218,9 +219,8 @@ export function add_resources_to_ast(
     const cached = productMaskMap.get(key);
     if (cached) return cached;
     const mask = products.reduce((m, p) => {
-      const pid = state.productInfo?.productMap.get(p);
-      if (pid == null) return m;
-      return m | getOneProductMask(pid);
+      const pm = getMaskForProduct(productInfo, p);
+      return m | pm;
     }, 0n);
     productMaskMap.set(key, mask);
     return mask;

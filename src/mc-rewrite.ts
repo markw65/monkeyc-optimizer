@@ -9,7 +9,6 @@ import {
   formatAstLongLines,
   getApiFunctionInfo,
   getApiMapping,
-  getProductFullMask,
   hasProperty,
   isLookupCandidate,
   isStateNode,
@@ -97,6 +96,7 @@ import { cleanupUnusedVars } from "./unused-exprs";
 import { AwaitedError, pushUnique } from "./util";
 import { renameIdentifier, renameVariable } from "./variable-renamer";
 import { reportMissingSymbols } from "./missing-symbols";
+import { getProductFullMask } from "./product-helpers";
 
 /*
  * Map each name to the list of StateNodes that declare that
@@ -384,8 +384,7 @@ export async function analyze(
 ): Promise<ProgramStateAnalysis> {
   let hasTests: boolean;
   let markApi = true;
-  const productMask =
-    productInfo && getProductFullMask(productInfo.productMap.size);
+  const productMask = productInfo && getProductFullMask(productInfo);
   const preState: ProgramState = {
     analysisOnly: false,
     fnMap,

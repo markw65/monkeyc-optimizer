@@ -71,16 +71,6 @@ export function parseSdkVersion(version: string | undefined): number {
   );
 }
 
-export function getProductFullMask(nproducts: number) {
-  // we use two bits per product, so each product can have a release and debug
-  // variant
-  return (1n << BigInt(nproducts * 2)) - 1n;
-}
-
-export function getOneProductMask(product: number) {
-  return 3n << BigInt(product * 2);
-}
-
 export function checkCompilerVersion(version: string, sdkVer: number) {
   const match = version.match(
     /^(\d+[._]\d+[._]\d+)?([-_])?(\d+[._]\d+[._]\d+)?$/

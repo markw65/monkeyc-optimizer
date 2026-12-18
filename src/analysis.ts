@@ -1,10 +1,5 @@
 import * as path from "path";
-import {
-  getOneProductMask,
-  getProductFullMask,
-  hasProperty,
-  resolveDiagnosticsMap,
-} from "./api";
+import { hasProperty, resolveDiagnosticsMap } from "./api";
 import { JungleQualifier, JungleResourceMap, Target } from "./jungles";
 import { manifestProducts } from "./manifest";
 import { analyze, getFileASTs } from "./mc-rewrite";
@@ -20,6 +15,7 @@ import {
   ProductInfo,
 } from "./optimizer-types";
 import { pragmaChecker } from "./pragma-checker";
+import { getMaskForProduct, getProductFullMask } from "./product-helpers";
 import { DeviceInfo, getDeviceInfo, xmlUtil } from "./sdk-util";
 import { analyze_module_types } from "./type-flow/module-types";
 import { globa } from "./util";
@@ -185,13 +181,6 @@ function getRecommendedBaseSourcePath(
   return results;
 }
 
-function getProductMask(productMap: Map<string, number>, product: string) {
-  const size = productMap.size;
-  const val = productMap.get(product) ?? (productMap.set(product, size), size);
-
-  return getOneProductMask(val);
-}
-
 export async function getProjectAnalysisHelper(
   targets: Target[],
   analysis: PreAnalysis | null,
@@ -205,11 +194,20 @@ export async function getProjectAnalysisHelper(
   const outputPath = options.outputPath ?? "bin/optimized";
   const sourceKeys: Set<string> = new Set();
   const cache: GlobCache = new Map();
-  const productMap = new Map<string, number>();
+
+  if (!devices) {
+    devices = await getDeviceInfo();
+  }
+  const productInfo: ProductInfo = {
+    productMap: new Map(),
+    excludeMap: new Map(),
+    devices,
+  };
 
   const addProducts = (info: TargetInfo, product?: string) => {
     if (!product) return;
-    info.products = info.products | getProductMask(productMap, product);
+    info.products =
+      info.products | getMaskForProduct(productInfo, product, true);
   };
 
   const addTargetInfo = async (
@@ -364,9 +362,9 @@ export async function getProjectAnalysisHelper(
       result.paths.forEach((p) => cur.pathSet.add(p));
       return cur;
     },
-    { fnMap: {}, pathSet: new Set(), excludeMap: new Map() }
+    { fnMap: {}, pathSet: new Set(), excludeMap: productInfo.excludeMap }
   );
-  const { fnMap, excludeMap } = result;
+  const { fnMap } = result;
   if (!Object.keys(fnMap).length) {
     throw new Error(
       `No valid devices found in manifest. Found ${
@@ -379,11 +377,11 @@ export async function getProjectAnalysisHelper(
   const paths = Array.from(result.pathSet);
 
   // release is 0b0101...0101
-  const release = getProductFullMask(productMap.size) / 3n;
+  const release = getProductFullMask(productInfo) / 3n;
   // debug is 0b1010...1010
   const debug = release << 1n;
-  excludeMap.set("release", release);
-  excludeMap.set("debug", debug);
+  productInfo.excludeMap.set("release", release);
+  productInfo.excludeMap.set("debug", debug);
 
   Object.values(fnMap).forEach((v) => (v.excludeAnnotations = {}));
 
@@ -420,14 +418,6 @@ export async function getProjectAnalysisHelper(
     }
   });
 
-  if (!devices) {
-    devices = await getDeviceInfo();
-  }
-  const productInfo = {
-    productMap,
-    excludeMap,
-    devices,
-  };
   return {
     ...(await getFnMapAnalysis(
       fnMap,
@@ -485,9 +475,11 @@ export async function getFnMapAnalysis(
 export async function generateDebugProductinfo(
   fnMap: FilesToOptimizeMap
 ): Promise<ProductInfo | undefined> {
-  const devices = await getDeviceInfo();
-  const productMap = new Map<string, number>();
-  const excludeMap: ExcludeMap = new Map();
+  const productInfo: ProductInfo = {
+    devices: await getDeviceInfo(),
+    excludeMap: new Map(),
+    productMap: new Map(),
+  };
   Object.values(fnMap).forEach((f) => {
     const comments = f.ast?.comments;
     if (!comments) return;
@@ -497,19 +489,19 @@ export async function generateDebugProductinfo(
       const match = comment.value.match(/^\s*@product\s+(\w+)\s*((\w|,)*)\s*$/);
       if (!match) return;
       const product = match[1];
-      if (!hasProperty(devices, product)) {
-        throw new Error(`Invalid product specified: ${product}`);
-      }
-      const mask = getProductMask(productMap, product);
+      const mask = getMaskForProduct(productInfo, product, true);
       productMask |= mask;
       const excludes = match[2]?.split(/\s*,\s*/).filter((s) => s.length);
       excludes?.forEach((exclude) => {
-        excludeMap.set(exclude, (excludeMap.get(exclude) ?? 0n) | mask);
+        productInfo.excludeMap.set(
+          exclude,
+          (productInfo.excludeMap.get(exclude) ?? 0n) | mask
+        );
       });
     });
     if (productMask) {
       f.productMask = productMask;
     }
   });
-  return productMap.size ? { devices, productMap, excludeMap } : undefined;
+  return productInfo.productMap.size ? productInfo : undefined;
 }

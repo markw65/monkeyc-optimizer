@@ -303,7 +303,7 @@ export type FilesToOptimizeMap = {
 export type ExcludeMap = Map<string, bigint>;
 export type ProductInfo = {
   excludeMap: ExcludeMap;
-  productMap: Map<string, number>;
+  productMap: Map<string, { id: number; ciqs: number[] }> & { bits?: number };
   devices: DeviceInfo;
 };
 
