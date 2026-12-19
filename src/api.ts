@@ -130,9 +130,10 @@ function initProgramNode(state: ProgramStateLive, node: mctree.Program) {
   if (state.productInfo) {
     const source = node.loc?.source;
     const productMask =
-      (source && state.fnMap?.[source]?.productMask) || state.productMask;
-    state.stack[0].productMask = productMask;
-    state.stack[0].sn.productMask = productMask;
+      (source && state.fnMap?.[source]?.productMask) || state.productMask!;
+    const top = state.stack[0];
+    top.productMask = productMask;
+    top.sn.productMask = (top.sn.productMask ?? 0n) | productMask;
   }
   state.stack[0].sn.node = node;
 }
@@ -1542,7 +1543,7 @@ function stateFuncs() {
                     if (node.type === "ModuleDeclaration") {
                       const e = parent.decls[name].find(
                         (d): d is ModuleStateNode =>
-                          isStateNode(d) && d.type === "ModuleDeclaration"
+                          d.type === "ModuleDeclaration"
                       );
                       if (e != null) {
                         e.node = node;
@@ -1561,8 +1562,10 @@ function stateFuncs() {
                       }
                     }
                     const e = parent.decls[name].find(
-                      (d): d is StateNode =>
-                        isStateNode(d) && d.node === elm.node
+                      (d: {
+                        type: string;
+                        node?: mctree.Node;
+                      }): d is StateNode => d.node === elm.node
                     );
                     if (e != null) {
                       e.node = node;
