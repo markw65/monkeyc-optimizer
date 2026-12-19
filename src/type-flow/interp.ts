@@ -126,7 +126,7 @@ export function tryPop(
   if (item.node !== node) {
     istate.stack.push(item);
     return {
-      value: { type: TypeTag.False },
+      value: { type: TypeTag.Never },
       embeddedEffects: false,
       node,
     };
