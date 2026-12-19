@@ -512,4 +512,7 @@ declare module "@markw65/prettier-plugin-monkeyc/mctree" {
   interface ModuleDeclaration {
     productMask?: bigint;
   }
+  interface EnumStringMember {
+    productMask?: bigint;
+  }
 }

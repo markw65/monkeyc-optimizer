@@ -19,7 +19,6 @@ import {
   DiagnosticInfo,
   DiagnosticType,
   EnumStateNode,
-  ExcludeMap,
   FunctionInfo,
   FunctionStateNode,
   ImportUsing,
@@ -27,6 +26,7 @@ import {
   LookupResult,
   ModuleStateNode,
   PreDiagnostic,
+  ProductInfo,
   ProgramState,
   ProgramStateAnalysis,
   ProgramStateLive,
@@ -156,7 +156,7 @@ export function pushRootNode(
   const parentMask = top?.productMask;
   const productMask =
     parentMask != null
-      ? computeProductMask(root.node, state.productInfo?.excludeMap, parentMask)
+      ? computeProductMask(root.node, state.productInfo, parentMask)
       : undefined;
 
   stack.push({ sn, productMask });
@@ -309,6 +309,11 @@ function filteredStateNodeDeclMask(
     const enumDecl = state.enumMap?.get(sn);
     if (!enumDecl) {
       return mask;
+    }
+    if (enumDecl.productMask !== sn.productMask) {
+      throw new Error(
+        `Enum product mask mismatch: enum ${enumDecl.fullName} { ${sn.id.name} }`
+      );
     }
     sn = enumDecl;
   }
@@ -1334,27 +1339,109 @@ export function handleImportUsing(
 }
 
 export function computeProductMask(
-  n: mctree.Declaration,
-  excludeMap: ExcludeMap | undefined,
+  n: {
+    type: string;
+    productMask?: bigint;
+    attrs?: mctree.AttributeList;
+    system?: Record<string, unknown>;
+  },
+  productInfo: ProductInfo | undefined,
   mask: bigint | undefined
 ) {
-  if (!excludeMap || mask == null) return mask;
+  if (!productInfo || mask == null) return mask;
   let m = mask;
-  if ("productMask" in n && n.productMask != null) {
+  if (n.productMask != null) {
     m &= n.productMask;
   }
   n.attrs?.attributes?.elements.forEach((e) => {
     if (e.type !== "UnaryExpression") return;
-    const exclude = excludeMap.get(e.argument.name);
+    const exclude = productInfo.excludeMap.get(e.argument.name);
     if (exclude == null) return;
-    m &= ~exclude;
+    const v = m & exclude;
+    if (!v) return;
+    m ^= v;
   });
   return m;
 }
 
-function stateFuncs() {
-  let currentEnum: EnumStateNode | null = null;
+function enumFixup(
+  state: ProgramStateLive,
+  node: mctree.EnumDeclaration & { token?: symbol },
+  currentEnum: EnumStateNode | null
+) {
+  if (node.token === state.token) return;
+  node.token = state.token;
 
+  const parentMask = state.top().productMask;
+  const productMask = computeProductMask(node, state.productInfo, parentMask);
+
+  state.inType--;
+  const { sn: parent } = state.top();
+  const enumType =
+    node.id && (parent.fullName + "." + node.id.name).replace(/^\$\./, "");
+
+  const values = parent.decls || (parent.decls = {});
+  let prev: number | bigint = -1;
+  node.body.members.forEach((m, i) => {
+    if (m.type === "Identifier") {
+      if (typeof prev === "bigint") {
+        prev += 1n;
+      } else {
+        prev += 1;
+      }
+      m = node.body.members[i] = {
+        type: "EnumStringMember",
+        loc: m.loc,
+        start: m.start,
+        end: m.end,
+        id: m,
+        init: {
+          type: "Literal",
+          value: prev,
+          raw: prev.toString() + (typeof prev === "bigint" ? "l" : ""),
+          loc: m.loc,
+          start: m.start,
+          end: m.end,
+        },
+      };
+    }
+    if (enumType) {
+      m.enumType = enumType;
+    }
+    m.productMask = productMask;
+    const name = m.id.name;
+    const init = getLiteralNode(m.init);
+    if (init) {
+      if (init !== m.init) {
+        if (m.init.enumType) {
+          init.enumType = m.init.enumType;
+        }
+        m.init = init;
+      }
+      if (
+        init.type === "Literal" &&
+        init.raw &&
+        LiteralIntegerRe.test(init.raw)
+      ) {
+        prev = init.value as number | bigint;
+      }
+    }
+    if (!hasProperty(values, name)) {
+      values[name] = [];
+    }
+    if (pushUnique(values[name], m) && currentEnum) {
+      if (!state.enumMap) state.enumMap = new Map();
+      state.enumMap.set(m, currentEnum);
+    }
+    if (!hasProperty(state.index, name)) {
+      state.index[name] = [];
+    }
+    pushUnique(state.index[name], parent);
+  });
+  state.inType++;
+}
+
+function stateFuncs() {
   return {
     removeNodeComments(node: mctree.Node, ast: mctree.Program) {
       if (node.start && node.end && ast.comments && ast.comments.length) {
@@ -1511,11 +1598,7 @@ function stateFuncs() {
                 const productMask =
                   node.type === "BlockStatement"
                     ? parentMask
-                    : computeProductMask(
-                        node,
-                        this.productInfo?.excludeMap,
-                        parentMask
-                      );
+                    : computeProductMask(node, this.productInfo, parentMask);
                 const name = "id" in node ? node.id && node.id.name : undefined;
                 if (name && node.type === "ClassDeclaration") {
                   // nested class declarations are strage. They are looked up in
@@ -1623,20 +1706,12 @@ function stateFuncs() {
               }
               // an EnumDeclaration doesn't create a scope, but
               // it does create a type (if it has a name)
-              case "EnumDeclaration": {
+              case "EnumDeclaration":
                 if (!node.id) {
+                  enumFixup(this, node, null);
                   this.inType++;
                   break;
                 }
-                const parent = this.top().sn;
-                const name = (parent.fullName + "." + node.id.name).replace(
-                  /^\$\./,
-                  ""
-                );
-                node.body.members.forEach(
-                  (m) => (("init" in m ? m.init : m).enumType = name)
-                );
-              }
               // fall through
               case "TypedefDeclaration": {
                 this.inType++;
@@ -1654,7 +1729,7 @@ function stateFuncs() {
                 }
                 const productMask = computeProductMask(
                   node,
-                  this.productInfo?.excludeMap,
+                  this.productInfo,
                   parentMask
                 );
                 const decl = {
@@ -1667,8 +1742,8 @@ function stateFuncs() {
                   productMask,
                 } as TypedefStateNode | EnumStateNode;
                 parent.type_decls[name].push(decl);
-                if (decl.type === "EnumDeclaration") {
-                  currentEnum = decl;
+                if (node.type === "EnumDeclaration") {
+                  enumFixup(this, node, decl as EnumStateNode);
                 }
                 this.allCached?.add(decl);
                 break;
@@ -1680,7 +1755,7 @@ function stateFuncs() {
                 const stack = this.stackClone();
                 const productMask = computeProductMask(
                   node,
-                  this.productInfo?.excludeMap,
+                  this.productInfo,
                   parentMask
                 );
                 node.declarations.forEach((decl) => {
@@ -1734,64 +1809,6 @@ function stateFuncs() {
                   );
                 }
                 this.inType--;
-                const parent = this.top().sn;
-                const values = parent.decls || (parent.decls = {});
-                let prev: number | bigint = -1;
-                node.members.forEach((m, i) => {
-                  if (m.type === "Identifier") {
-                    if (typeof prev === "bigint") {
-                      prev += 1n;
-                    } else {
-                      prev += 1;
-                    }
-                    m = node.members[i] = {
-                      type: "EnumStringMember",
-                      loc: m.loc,
-                      start: m.start,
-                      end: m.end,
-                      id: m,
-                      init: {
-                        type: "Literal",
-                        value: prev,
-                        raw:
-                          prev.toString() +
-                          (typeof prev === "bigint" ? "l" : ""),
-                        enumType: m.enumType,
-                        loc: m.loc,
-                        start: m.start,
-                        end: m.end,
-                      },
-                    };
-                  }
-                  const name = m.id.name;
-                  const init = getLiteralNode(m.init);
-                  if (init) {
-                    if (init !== m.init) {
-                      if (m.init.enumType) {
-                        init.enumType = m.init.enumType;
-                      }
-                      m.init = init;
-                    }
-                    if (
-                      init.type === "Literal" &&
-                      init.raw &&
-                      LiteralIntegerRe.test(init.raw)
-                    ) {
-                      prev = init.value as number | bigint;
-                    }
-                  }
-                  if (!hasProperty(values, name)) {
-                    values[name] = [];
-                  }
-                  if (pushUnique(values[name], m) && currentEnum) {
-                    if (!this.enumMap) this.enumMap = new Map();
-                    this.enumMap.set(m, currentEnum);
-                  }
-                  if (!hasProperty(this.index, name)) {
-                    this.index[name] = [];
-                  }
-                  pushUnique(this.index[name], parent);
-                });
                 break;
               }
             }
@@ -1812,8 +1829,6 @@ function stateFuncs() {
               if (this.post) ret = this.post(node);
               switch (type) {
                 case "EnumDeclaration":
-                  currentEnum = null;
-                // fall through
                 case "TypeSpecPart":
                 case "TypeSpecList":
                 case "TypedefDeclaration":

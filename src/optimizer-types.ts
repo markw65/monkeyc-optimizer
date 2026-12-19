@@ -170,6 +170,7 @@ export type LookupResult =
 export type ByNameStateNodeDecls =
   ModuleStateNode | ClassStateNode | FunctionStateNode | ProgramStateNode;
 export type ProgramState = {
+  token: symbol;
   analysisOnly: boolean;
   allFunctions?: Record<string, FunctionStateNode[]>;
   allClasses?: ClassStateNode[];

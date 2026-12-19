@@ -386,6 +386,7 @@ export async function analyze(
   let markApi = true;
   const productMask = productInfo && getProductFullMask(productInfo);
   const preState: ProgramState = {
+    token: Symbol(),
     analysisOnly: false,
     fnMap,
     config,
