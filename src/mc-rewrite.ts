@@ -1062,6 +1062,7 @@ async function optimizeMonkeyCHelper(
       }
       case "IfStatement":
       case "ConditionalExpression":
+        if (ret) return ret;
         processChild(this, node, "test");
         if (node.test.type === "Literal") {
           const flag = typeFromLiteral(node.test);
@@ -1096,6 +1097,7 @@ async function optimizeMonkeyCHelper(
         return [];
 
       case "LogicalExpression":
+        if (ret) return ret;
         processChild(this, node, "left");
         if (node.left.type === "Literal") {
           const flag = typeFromLiteral(node.left);
