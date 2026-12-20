@@ -1,6 +1,7 @@
 project.manifest = ../base/manifest.xml
 
-base.sourcePath = ../base/source;source
+base.sourcePath = ../base/source
 base.resourcePath = $(base.resourcePath);resources
+fr955.sourcePath = $(fr955.sourcePath);source
 fr955.resourcePath = $(fr955.resourcePath);resources-fr955
 fr235.excludeAnnotations = no235
