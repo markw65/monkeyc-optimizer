@@ -1,14 +1,17 @@
 import { mctree } from "@markw65/prettier-plugin-monkeyc";
 import { diagnostic, formatAstLongLines } from "./api";
+import { categorizeLookupResults, SymbolStatus } from "./api-utils";
 import { BuildConfig, DiagnosticType } from "./build-config";
+import { unhandledType } from "./data-flow";
+import { TypeMap } from "./optimizer";
 import {
   LookupDefinition,
+  ProductInfo,
   ProgramStateAnalysis,
   StateNodeAttributes,
 } from "./optimizer-types";
 import { visitReferences } from "./visitor";
-import { TypeMap } from "./optimizer";
-import { unhandledType } from "./data-flow";
+import { getProductListForMask } from "./product-helpers";
 
 export async function reportMissingSymbols(
   state: ProgramStateAnalysis,
@@ -47,7 +50,8 @@ export async function reportMissingSymbols(
           if (!error) {
             handle_4_6_1_bug(state, compiler2DiagnosticType, node, results);
             if (productMask == null) return undefined;
-            const status = handle_partial_definitions(productMask, results);
+            const { status, definitelyMissingMask, maybeMissingMask } =
+              categorizeLookupResults(productMask, results);
             switch (status) {
               case SymbolStatus.Good:
                 return undefined;
@@ -55,9 +59,12 @@ export async function reportMissingSymbols(
                 diagnostic(
                   state,
                   node,
-                  formatAstLongLines(node).then(
-                    (nodeStr) =>
-                      `Symbol ${nodeStr} may be undefined for some devices`
+                  formatAstLongLines(node).then((nodeStr) =>
+                    maybeMissingSymbolMessage(
+                      `'${nodeStr}' may be undefined`,
+                      state.productInfo!,
+                      maybeMissingMask!
+                    )
                   ),
                   diagnosticType
                 );
@@ -66,9 +73,12 @@ export async function reportMissingSymbols(
                 diagnostic(
                   state,
                   node,
-                  formatAstLongLines(node).then(
-                    (nodeStr) =>
-                      `Symbol ${nodeStr} is undefined for some devices`
+                  formatAstLongLines(node).then((nodeStr) =>
+                    maybeMissingSymbolMessage(
+                      `'${nodeStr}' is undefined for`,
+                      state.productInfo!,
+                      definitelyMissingMask!
+                    )
                   ),
                   diagnosticType
                 );
@@ -109,38 +119,17 @@ export async function reportMissingSymbols(
   }
 }
 
-const enum SymbolStatus {
-  Good,
-  MaybeUndefinedForSomeProducts,
-  IsUDefinedForSomeProducts,
-  IsUndefinedForAllProducts,
-}
-
-function handle_partial_definitions(
-  productMask: bigint,
-  results: LookupDefinition[]
-): SymbolStatus {
-  let definitelyMissingMask = productMask;
-  let maybeMissingMask = 0n;
-  for (const ld of results) {
-    const dm = ld.definitelyMissingMask;
-    const mm = ld.maybeMissingMask;
-    if (dm != null) {
-      definitelyMissingMask &= dm;
-    }
-    if (mm != null) {
-      maybeMissingMask |= mm;
-    }
-  }
-  if (maybeMissingMask === 0n) {
-    return SymbolStatus.Good;
-  }
-  if (definitelyMissingMask === 0n) {
-    return SymbolStatus.MaybeUndefinedForSomeProducts;
-  }
-  return definitelyMissingMask !== productMask
-    ? SymbolStatus.IsUDefinedForSomeProducts
-    : SymbolStatus.IsUndefinedForAllProducts;
+function maybeMissingSymbolMessage(
+  message: string,
+  productInfo: ProductInfo,
+  mask: bigint
+) {
+  const list = getProductListForMask(productInfo, mask);
+  const devices =
+    list.length < 6
+      ? ` ${list.length > 1 ? list.slice(-1).join(", ") + ", and " + list.at(-1) : list[0]}`
+      : ` some devices, including ${list.slice(0, 2).join(", ")} and ${list.length - 2} others`;
+  return message + devices;
 }
 
 function handle_4_6_1_bug(

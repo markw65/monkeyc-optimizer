@@ -1,0 +1,45 @@
+import { LookupDefinition } from "./optimizer-types";
+
+export const enum SymbolStatus {
+  Good,
+  MaybeUndefinedForSomeProducts,
+  IsUDefinedForSomeProducts,
+  IsUndefinedForAllProducts,
+}
+
+export function categorizeLookupResults(
+  productMask: bigint | undefined,
+  results: LookupDefinition[] | null
+): {
+  status: SymbolStatus;
+  definitelyMissingMask?: bigint;
+  maybeMissingMask?: bigint;
+} {
+  if (!results) {
+    return { status: SymbolStatus.IsUndefinedForAllProducts };
+  }
+  if (productMask == null) {
+    return { status: SymbolStatus.IsUDefinedForSomeProducts };
+  }
+  let definitelyMissingMask = productMask;
+  let maybeMissingMask = 0n;
+  for (const ld of results) {
+    const dm = ld.definitelyMissingMask;
+    const mm = ld.maybeMissingMask;
+    if (dm != null) {
+      definitelyMissingMask &= dm;
+    }
+    if (mm != null) {
+      maybeMissingMask |= mm;
+    }
+  }
+  const status =
+    maybeMissingMask === 0n
+      ? SymbolStatus.Good
+      : definitelyMissingMask === 0n
+        ? SymbolStatus.MaybeUndefinedForSomeProducts
+        : definitelyMissingMask !== productMask
+          ? SymbolStatus.IsUDefinedForSomeProducts
+          : SymbolStatus.IsUndefinedForAllProducts;
+  return { status, definitelyMissingMask, maybeMissingMask };
+}

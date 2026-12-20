@@ -33,3 +33,12 @@ export function getMaskForProduct(
   const mask = (1n << BigInt(pi.ciqs.length * 2)) - 1n;
   return mask << BigInt(pi.id * 2);
 }
+
+export function getProductListForMask(productInfo: ProductInfo, mask: bigint) {
+  return Array.from(
+    productInfo.productMap.keys().filter((product) => {
+      const m = getMaskForProduct(productInfo, product);
+      return (m & mask) !== 0n;
+    })
+  );
+}
