@@ -182,7 +182,7 @@ function collectClassInfo(state: ProgramStateAnalysis) {
       // set it "true" if there is a superClass, but we can't find it.
       elm.superClass = superClass && superClass.length ? superClass : true;
       if (elm.superClass === true) {
-        if (invalidSymbols !== "OFF") {
+        if (invalidSymbols !== "OFF" && elm.productMask !== 0n) {
           diagnostic(
             state,
             elm.node,
