@@ -2533,7 +2533,7 @@ export function diagnosticHelper(
   extra: Diagnostic["extra"] | undefined
 ) {
   const loc = node.loc;
-  if (!loc || !loc.source) return;
+  if (!loc || !loc.source || loc.source === "api.mir") return;
   const source = loc.source;
   if (!hasProperty(diagnostics, source)) {
     if (!message) return;
