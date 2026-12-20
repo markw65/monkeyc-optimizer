@@ -108,7 +108,18 @@ export async function reportMissingSymbols(
           return false;
         },
         undefined,
-        undefined,
+        (node) => {
+          if (state.top().productMask !== 0n) {
+            return true;
+          }
+          diagnostic(
+            state,
+            node,
+            "This code is not included in any build",
+            "UNNECESSARY"
+          );
+          return false;
+        },
         typeMap
       );
 
