@@ -43,7 +43,7 @@ export async function analyze_module_types(state: ProgramStateAnalysis) {
     state.stack[0].sn as ProgramStateNode,
     ...state.allModules,
     ...state.allClasses,
-  ];
+  ].filter((sn) => sn.productMask !== 0n);
   const modulesSet = new Set<RootStateNode>(rootList);
 
   const typeMap: TypeMap = new Map();
