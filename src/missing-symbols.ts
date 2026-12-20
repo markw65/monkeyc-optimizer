@@ -59,7 +59,7 @@ export async function reportMissingSymbols(
                 diagnostic(
                   state,
                   node,
-                  formatAstLongLines(node).then((nodeStr) =>
+                  getMissingSymbolName(node, results).then((nodeStr) =>
                     maybeMissingSymbolMessage(
                       `'${nodeStr}' may be undefined`,
                       state.productInfo!,
@@ -73,7 +73,7 @@ export async function reportMissingSymbols(
                 diagnostic(
                   state,
                   node,
-                  formatAstLongLines(node).then((nodeStr) =>
+                  getMissingSymbolName(node, results).then((nodeStr) =>
                     maybeMissingSymbolMessage(
                       `'${nodeStr}' is undefined for`,
                       state.productInfo!,
@@ -141,6 +141,27 @@ function maybeMissingSymbolMessage(
       ? ` ${list.length > 1 ? list.slice(-1).join(", ") + ", and " + list.at(-1) : list[0]}`
       : ` some devices, including ${list.slice(0, 2).join(", ")} and ${list.length - 2} others`;
   return message + devices;
+}
+
+async function getMissingSymbolName(
+  node: mctree.Node,
+  results: LookupDefinition[]
+) {
+  switch (node.type) {
+    case "Identifier":
+      return node.name;
+    case "MemberExpression": {
+      if (node.computed) break;
+      const parents = results
+        .map((r) => r.parent?.fullName)
+        .filter((p, i, arr) => p !== arr[i - 1]);
+      if (parents.length === 1 && parents[0]) {
+        return `${parents[0]}.${node.property.name}`;
+      }
+      break;
+    }
+  }
+  return formatAstLongLines(node);
 }
 
 function handle_4_6_1_bug(
