@@ -481,6 +481,8 @@ export async function generateDebugProductinfo(
     productMap: new Map(),
   };
   Object.values(fnMap).forEach((f) => {
+    if (f.parserError) throw f.parserError;
+    if (!f.ast) throw new Error(`Missing ast for ${f.name}`);
     const comments = f.ast?.comments;
     if (!comments) return;
     let productMask = 0n;
