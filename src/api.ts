@@ -1266,7 +1266,7 @@ export function lookupFromObjectType(
     );
     if (results) {
       items.push({ parent: sn, results, ...rest });
-    } else {
+    } else if (keepAll) {
       items.push({ parent: null, results: [] });
     }
   }

@@ -10,8 +10,8 @@ import {
   ProgramStateAnalysis,
   StateNodeAttributes,
 } from "./optimizer-types";
-import { visitReferences } from "./visitor";
 import { getProductListForMask } from "./product-helpers";
+import { visitReferences } from "./visitor";
 
 export async function reportMissingSymbols(
   state: ProgramStateAnalysis,
@@ -63,6 +63,7 @@ export async function reportMissingSymbols(
                     maybeMissingSymbolMessage(
                       `'${nodeStr}' may be undefined`,
                       state.productInfo!,
+                      productMask,
                       maybeMissingMask!
                     )
                   ),
@@ -75,8 +76,9 @@ export async function reportMissingSymbols(
                   node,
                   getMissingSymbolName(node, results).then((nodeStr) =>
                     maybeMissingSymbolMessage(
-                      `'${nodeStr}' is undefined for`,
+                      `'${nodeStr}' is undefined`,
                       state.productInfo!,
+                      productMask,
                       definitelyMissingMask!
                     )
                   ),
@@ -133,13 +135,17 @@ export async function reportMissingSymbols(
 function maybeMissingSymbolMessage(
   message: string,
   productInfo: ProductInfo,
+  contextMask: bigint,
   mask: bigint
 ) {
+  if (mask === contextMask) {
+    return message;
+  }
   const list = getProductListForMask(productInfo, mask);
   const devices =
     list.length < 6
-      ? ` ${list.length > 1 ? list.slice(-1).join(", ") + ", and " + list.at(-1) : list[0]}`
-      : ` some devices, including ${list.slice(0, 2).join(", ")} and ${list.length - 2} others`;
+      ? ` for ${list.length > 1 ? list.slice(0, -1).join(", ") + ", and " + list.at(-1) : list[0]}`
+      : ` for some devices, including ${list.slice(0, 2).join(", ")} and ${list.length - 2} others`;
   return message + devices;
 }
 
@@ -152,6 +158,7 @@ async function getMissingSymbolName(
       return node.name;
     case "MemberExpression": {
       if (node.computed) break;
+      if (node.object.type === "Identifier") break;
       const parents = results
         .map((r) => r.parent?.fullName)
         .filter((p, i, arr) => p !== arr[i - 1]);
