@@ -5,20 +5,25 @@ type UnionMemberExtends<T, U> = true extends (T extends U ? true : never)
   ? true
   : unknown;
 
-type SubNodes<T extends mctree.Node> = {
-  [
-    K in keyof T as UnionMemberExtends<
-      T[K],
-      mctree.Node | mctree.Node[]
-    > extends true
-      ? K extends "enumType"
-        ? never
-        : K
-      : never
-  ]: true;
-};
+type SubNodes<T extends mctree.Node> = T extends unknown
+  ? {
+      [
+        K in keyof T as UnionMemberExtends<
+          T[K],
+          mctree.Node | mctree.Node[]
+        > extends true
+          ? K extends "enumType"
+            ? never
+            : K
+          : never
+      ]: true;
+    }
+  : never;
 
-type NodeKeys<T extends mctree.Node> = keyof SubNodes<T>;
+type NodeKeys<T extends mctree.Node> = T extends unknown
+  ? keyof SubNodes<T>
+  : never;
+
 type Node<K> = K extends "Line" | "Block" | "MultiLine"
   ? mctree.Comment
   : Extract<mctree.Node, { type: K }>;
