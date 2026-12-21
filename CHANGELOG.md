@@ -8,6 +8,9 @@ All notable changes to the "monkeyc-optimizer" package will be documented in thi
   - Tweaks to make estree-types.ts match the peggy output
   - Fix some issues printing intermediate optimized code sent from @markw65/monkeyc-optimizer's debug traces
   - expose estree-types directly via @markw65/prettier-plugin-monkeyc/mctree
+- Make device specific analysis more precise
+- Take account of api-versions for Toybox entries
+- Implement proper has analysis, including type refinement and dead code identification
 
 ### 1.2.13
 
