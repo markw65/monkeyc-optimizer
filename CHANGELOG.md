@@ -2,6 +2,13 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.14
+
+- Update to [@markw65/prettier-plugin-monkeyc@1.0.71](https://github.com/markw65/prettier-plugin-monkeyc/blob/main/CHANGELOG.md#1071)
+  - Tweaks to make estree-types.ts match the peggy output
+  - Fix some issues printing intermediate optimized code sent from @markw65/monkeyc-optimizer's debug traces
+  - expose estree-types directly via @markw65/prettier-plugin-monkeyc/mctree
+
 ### 1.2.13
 
 - Fix a race condition in analysis that could cause some diagnostics to go missing. Did not
