@@ -1304,7 +1304,10 @@ export function getStateNodeDeclsWithExactFromType(
       }
       const name = `Toybox.Lang.${typeTagName(bit)}`;
       const sns = lookupByFullName(state, name);
-      sns.forEach((sn) => isStateNode(sn) && decls.push({ sn, exact: true }));
+      sns.forEach(
+        (sn) =>
+          isStateNode(sn) && decls.push({ sn, exact: bit !== TypeTag.Object })
+      );
       bits = next;
     } while (bits);
   }
