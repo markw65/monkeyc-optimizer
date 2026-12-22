@@ -31,6 +31,7 @@ import {
 } from "./opcodes";
 import { sizeBasedPRE } from "./pre";
 import { blockSharing } from "./sharing";
+import { deferPops } from "./defer-pops";
 
 export function optimizeFunc(func: FuncEntry, context: Context) {
   while (true) {
@@ -43,6 +44,9 @@ export function optimizeFunc(func: FuncEntry, context: Context) {
       equivSets,
       changes: interpChanges,
     } = interpFunc(func, context);
+    if (deferPops(func, context, liveInState)) {
+      continue;
+    }
     changes = interpChanges || changes;
     changes = doArrayInits(func, liveInState, context) || changes;
     if (changes) continue;

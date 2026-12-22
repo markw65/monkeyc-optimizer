@@ -1,8 +1,8 @@
 import assert from "node:assert";
-import { evaluateBinaryTypes } from "../type-flow/interp-binary";
 import { log, logger, setBanner, wouldLog } from "../logger";
 import { ExactOrUnion, mctree } from "../optimizer";
 import { evaluateUnaryTypes, roundToFloat } from "../type-flow/interp";
+import { evaluateBinaryTypes } from "../type-flow/interp-binary";
 import {
   cloneType,
   display,
@@ -43,6 +43,7 @@ interface InterpItemInfo {
   type: ExactOrUnion;
   // other items that contain the same value as this item
   equivs?: Set<number>;
+  allocId?: Bytecode;
 }
 
 export type InterpState = {
@@ -179,6 +180,10 @@ function mergeElems(fromElem: InterpItemInfo, toElem: InterpItemInfo) {
   if (unionInto(toElem.type, fromElem.type)) {
     changes = true;
   }
+  if (toElem.allocId && toElem.allocId !== fromElem.allocId) {
+    delete toElem.allocId;
+    changes = true;
+  }
   return changes;
 }
 
@@ -257,12 +262,17 @@ function findEquivalent(
   type: ExactTypes["type"],
   value?: ExactTypes["value"]
 ) {
+  if (
+    value != null ? type & ~ValueTypeTagsConst : type & ~SingletonTypeTagsConst
+  ) {
+    return null;
+  }
   const find = (elems: InterpItemInfo[], d: number) => {
     let alternate: number | null = null;
     for (let i = elems.length - d; i--;) {
       const t = elems[i];
       if (t && t.type.type === type) {
-        if (value != null ? t.type.value === value : t.type.value == null) {
+        if (value == null || t.type.value === value) {
           return i;
         } else if (
           (t.type.type === TypeTag.Long || t.type.type === TypeTag.Number) &&
@@ -302,6 +312,12 @@ export function interpBytecode(
     localState.stack.push({
       type: tt,
     });
+  };
+  const idpush = <T extends ExactTypes["type"]>(type: T, id: Bytecode) => {
+    removeEquiv(localState, -localState.stack.length);
+    localState.stack.pop();
+    xpush(type);
+    localState.stack.at(-1)!.allocId = id;
   };
 
   const binary = <T extends mctree.BinaryOperator>(op: T) => {
@@ -434,6 +450,18 @@ export function interpBytecode(
       xpush(TypeTag.String, symbol?.str);
       break;
     }
+    case Opcodes.newa:
+      idpush(TypeTag.Array, bc);
+      return; // no equivs to find
+    case Opcodes.newba:
+      return; // no equivs to find
+    case Opcodes.newd:
+      idpush(TypeTag.Dictionary, bc);
+      return; // no equivs to find
+    case Opcodes.newc:
+      idpush(TypeTag.Object, bc);
+      return; // no equivs to find
+
     case Opcodes.addv:
       binary("+");
       break;
