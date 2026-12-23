@@ -243,12 +243,13 @@ export function optimizeBytecode(context: Context) {
 
   forEachFunction((func) => {
     if (!func.name) return;
+    const func_start = offset;
+    offset = emitFunc(func, code, offset, updateInfo, context);
     logger(
       "bytecode",
       5,
-      `${func.name}: ${offset.toString(16)} ${offset - func.offset}`
+      `${func.name}: ${func_start.toString(16)} size: ${offset - func_start} ${func_start - func.offset}`
     );
-    offset = emitFunc(func, code, offset, updateInfo, context);
   });
 
   const { offsetMap } = updateInfo;
