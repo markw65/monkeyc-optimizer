@@ -2375,31 +2375,23 @@ function propagateTypes(
   if (productOverrides) {
     productOverridesSet = new Set();
   }
+  const needsProductOverrides = order.some((block) => {
+    if (!block.node) return false;
+    const targetProductMask =
+      block.order == null ? 0n : (blockStates[block.order!]?.productMask ?? 0n);
+    return targetProductMask !== rootProductMask;
+  });
   order.forEach((block) => {
-    if (rootProductMask != null && block.node) {
+    if (needsProductOverrides && block.node) {
       const targetProductMask =
         block.order == null
           ? 0n
           : (blockStates[block.order!]?.productMask ?? 0n);
 
-      // if there are no preds with product masks, and this block's productMask
-      // isn't the module's product mask, or at least one pred has a different
-      // product mask, mark this block's node.
-      if (
-        (rootProductMask !== targetProductMask &&
-          !block.preds?.some(
-            (p) => blockStates[(p as TypeFlowBlock).order!]?.productMask != null
-          )) ||
-        block.preds?.some((p) => {
-          const predMask =
-            blockStates[(p as TypeFlowBlock).order ?? -1]?.productMask ?? 0n;
-          return predMask !== targetProductMask;
-        })
-      ) {
-        productOverrides?.set(block.node, targetProductMask);
-        productOverridesSet?.add(block.node);
-      }
+      productOverrides?.set(block.node, targetProductMask);
+      productOverridesSet?.add(block.node);
     }
+
     block.events?.forEach((event) => {
       if (event.type !== "ref") return;
       forEach(event.decl, (decl) => {
