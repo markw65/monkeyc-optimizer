@@ -11,7 +11,9 @@ import {
   isExact,
   mustBeFalse,
   mustBeTrue,
+  SingletonTypeTagsConst,
   TypeTag,
+  ValueTypeTagsConst,
 } from "../type-flow/types";
 import { unionInto } from "../type-flow/union-type";
 import {
@@ -260,7 +262,7 @@ function findEquivalent(
     for (let i = elems.length - d; i--;) {
       const t = elems[i];
       if (t && t.type.type === type) {
-        if (t.type.value === value) {
+        if (value != null ? t.type.value === value : t.type.value == null) {
           return i;
         } else if (
           (t.type.type === TypeTag.Long || t.type.type === TypeTag.Number) &&
@@ -336,7 +338,7 @@ export function interpBytecode(
       }
       localState.stack.push(local);
       addEquiv(localState, -localState.stack.length, localNum);
-      break;
+      return; // equivs dealt with
     }
     case Opcodes.dup: {
       const dup = localState.stack.length - bc.arg - 1;
@@ -351,7 +353,7 @@ export function interpBytecode(
       if (dup >= 0) {
         addEquiv(localState, -localState.stack.length, ~dup);
       }
-      break;
+      return; // equivs dealt with
     }
     case Opcodes.lputv: {
       let curItem = localState.locals[bc.arg];
@@ -376,7 +378,7 @@ export function interpBytecode(
       }
       localState.stack.pop();
       localState.locals[bc.arg].type = value.type;
-      break;
+      return; // equivs dealt with
     }
     case Opcodes.ipushz:
       xpush(TypeTag.Number, 0);
@@ -496,7 +498,24 @@ export function interpBytecode(
       for (let i = 0; i < push; i++) {
         localState.stack.push({ type: { type: TypeTag.Any } });
       }
-      break;
+      return; // equivs dealt with
+    }
+  }
+  const top = localState.stack.at(-1);
+  if (
+    top &&
+    !top?.equivs &&
+    hasValue(top.type) &&
+    top.type.type & (SingletonTypeTagsConst | ValueTypeTagsConst)
+  ) {
+    const equiv = findEquivalent(localState, top.type.type, top.type.value);
+    if (equiv == null) return;
+    if (
+      equiv < 0
+        ? -equiv < localState.stack.length
+        : equiv < localState.locals.length
+    ) {
+      addEquiv(localState, -localState.stack.length, equiv);
     }
   }
 }

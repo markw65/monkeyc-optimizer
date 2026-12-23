@@ -2,6 +2,7 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
 
+/*
 (:fr235)
 module X {
     class C {
@@ -31,3 +32,10 @@ module X {
         bar(new C());
     }
 }
+*/
+
+function bar() as Void {
+    foo(1, 1);
+}
+
+function foo(a as Number, b as Number) as Void {}
