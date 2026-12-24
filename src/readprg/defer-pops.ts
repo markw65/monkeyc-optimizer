@@ -20,7 +20,7 @@ import {
 } from "./opcodes";
 
 interface ArrayWriteTarget {
-  allocId: Bytecode | undefined;
+  allocIds: Set<Bytecode | false> | undefined;
   index: number | null;
 }
 
@@ -59,9 +59,11 @@ function arrayWritesConflict(
     return false;
   }
   if (
-    a.allocId !== undefined &&
-    b.allocId !== undefined &&
-    a.allocId !== b.allocId
+    a.allocIds &&
+    b.allocIds &&
+    !a.allocIds.has(false) &&
+    !b.allocIds.has(false) &&
+    !a.allocIds.values().some((id) => b.allocIds?.has(id))
   ) {
     return false;
   }
@@ -198,14 +200,14 @@ function classifyDeferrableStore(
   switch (bc.op) {
     case Opcodes.aputv: {
       // Stack: [..., array, index, value] -> pops 3
-      const allocId = state.stack[depth - 3]?.allocId;
+      const allocIds = state.stack[depth - 3]?.allocIds;
       const indexType = state.stack[depth - 2]?.type;
       const index =
         indexType && hasValue(indexType) && indexType.type === TypeTag.Number
           ? indexType.value
           : null;
       return depth >= 3
-        ? { popCount: 3, writeTarget: { allocId, index } }
+        ? { popCount: 3, writeTarget: { allocIds, index } }
         : null;
     }
     case Opcodes.putv: {

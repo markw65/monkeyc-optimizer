@@ -43,7 +43,7 @@ interface InterpItemInfo {
   type: ExactOrUnion;
   // other items that contain the same value as this item
   equivs?: Set<number>;
-  allocId?: Bytecode;
+  allocIds?: Set<Bytecode | false>;
 }
 
 export type InterpState = {
@@ -79,9 +79,10 @@ function checkState(state: InterpState) {
   const checkArray = (items: InterpItemInfo[]) =>
     items.forEach((item) => {
       item.equivs?.forEach((e) => {
-        if (getEquivs(state, e) !== item.equivs) {
-          assert(getEquivs(state, e) === item.equivs);
-        }
+        assert(
+          getEquivs(state, e) === item.equivs,
+          "Equivalencies did not match"
+        );
       });
     });
   checkArray(state.stack);
@@ -150,26 +151,44 @@ function removeEquiv(state: InterpState, a: number) {
   }
 }
 
+function getClonedEquivs(
+  equivs: Set<number>,
+  equivMap: Map<Set<number>, Set<number>>
+) {
+  let clone = equivMap.get(equivs);
+  if (!clone) {
+    clone = new Set(equivs);
+    equivMap.set(equivs, clone);
+  }
+  return clone;
+}
+
+export function cloneInterpItem(
+  item: InterpItemInfo,
+  equivMap: Map<Set<number>, Set<number>>
+) {
+  const clone = { ...item };
+  if (clone.equivs) {
+    clone.equivs = getClonedEquivs(clone.equivs, equivMap);
+  }
+  if (clone.allocIds) {
+    clone.allocIds = new Set(clone.allocIds);
+  }
+  return clone;
+}
+
 export function cloneState(state: InterpState | null | undefined): InterpState {
   if (!state) {
     return { stack: [], locals: [] };
   }
+
+  const equivMap = new Map<Set<number>, Set<number>>();
+
   const clone: InterpState = {
     ...state,
-    stack: state.stack.map((elem) => {
-      const { equivs: _equivs, ...clone } = elem;
-      return clone;
-    }),
-    locals: state.locals.map((elem) => {
-      const { equivs: _equivs, ...clone } = elem;
-      return clone;
-    }),
+    stack: state.stack.map((e) => cloneInterpItem(e, equivMap)),
+    locals: state.locals.map((e) => cloneInterpItem(e, equivMap)),
   };
-  state.locals.forEach((elem, i) => {
-    if (elem.equivs && !clone.locals[i].equivs) {
-      elem.equivs.forEach((e) => e === i || addEquiv(clone, i, e));
-    }
-  });
   checkState(clone);
   return clone;
 }
@@ -180,8 +199,20 @@ function mergeElems(fromElem: InterpItemInfo, toElem: InterpItemInfo) {
   if (unionInto(toElem.type, fromElem.type)) {
     changes = true;
   }
-  if (toElem.allocId && toElem.allocId !== fromElem.allocId) {
-    delete toElem.allocId;
+  if (toElem.allocIds) {
+    if (fromElem.allocIds) {
+      for (const id of fromElem.allocIds) {
+        if (!toElem.allocIds.has(id)) {
+          changes = true;
+          toElem.allocIds.add(id);
+        }
+      }
+    } else if (!toElem.allocIds.has(false)) {
+      toElem.allocIds.add(false);
+      changes = true;
+    }
+  } else if (fromElem.allocIds) {
+    toElem.allocIds = new Set(fromElem.allocIds);
     changes = true;
   }
   return changes;
@@ -315,9 +346,11 @@ export function interpBytecode(
   };
   const idpush = <T extends ExactTypes["type"]>(type: T, id: Bytecode) => {
     removeEquiv(localState, -localState.stack.length);
-    localState.stack.pop();
+    if (getOpInfo(bc).pop) {
+      localState.stack.pop();
+    }
     xpush(type);
-    localState.stack.at(-1)!.allocId = id;
+    localState.stack.at(-1)!.allocIds = new Set([id]);
   };
 
   const binary = <T extends mctree.BinaryOperator>(op: T) => {
@@ -393,7 +426,9 @@ export function interpBytecode(
         removeEquiv(localState, bc.arg);
       }
       localState.stack.pop();
-      localState.locals[bc.arg].type = value.type;
+      assert(curItem === localState.locals[bc.arg]);
+      curItem.type = value.type;
+      curItem.allocIds = value.allocIds;
       return; // equivs dealt with
     }
     case Opcodes.ipushz:
@@ -451,11 +486,15 @@ export function interpBytecode(
       break;
     }
     case Opcodes.newa:
+    case Opcodes.apush:
       idpush(TypeTag.Array, bc);
       return; // no equivs to find
     case Opcodes.newba:
+    case Opcodes.bapush:
+      idpush(TypeTag.Object, bc);
       return; // no equivs to find
     case Opcodes.newd:
+    case Opcodes.hpush:
       idpush(TypeTag.Dictionary, bc);
       return; // no equivs to find
     case Opcodes.newc:

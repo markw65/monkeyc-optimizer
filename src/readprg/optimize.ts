@@ -32,6 +32,7 @@ import {
 import { sizeBasedPRE } from "./pre";
 import { blockSharing } from "./sharing";
 import { deferPops } from "./defer-pops";
+import { removeDeadAllocs } from "./dead-allocs";
 
 export function optimizeFunc(func: FuncEntry, context: Context) {
   while (true) {
@@ -44,6 +45,9 @@ export function optimizeFunc(func: FuncEntry, context: Context) {
       equivSets,
       changes: interpChanges,
     } = interpFunc(func, context);
+    if (removeDeadAllocs(func, context, liveInState)) {
+      continue;
+    }
     if (deferPops(func, context, liveInState)) {
       continue;
     }

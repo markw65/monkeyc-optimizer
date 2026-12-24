@@ -498,6 +498,10 @@ export function bytecodeToString(
     case Opcodes.spush:
     case Opcodes.getselfv:
     case Opcodes.getsv:
+    case Opcodes.apush:
+    case Opcodes.bapush:
+    case Opcodes.hpush:
+    case Opcodes.cpush:
       arg = symbol(bytecode.arg);
       break;
     case Opcodes.news: {
