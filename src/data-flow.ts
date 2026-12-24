@@ -730,6 +730,66 @@ export function buildDataFlowGraph(
   };
 }
 
+function invertFlowEvent(event: FlowEvent | null, node: FlowEvent["node"]) {
+  if (!event) return null;
+  switch (event.kind) {
+    case FlowKind.LEFT_EQ_RIGHT_DECL:
+      event.kind = FlowKind.LEFT_NE_RIGHT_DECL;
+      break;
+    case FlowKind.LEFT_EQ_RIGHT_NODE:
+      event.kind = FlowKind.LEFT_NE_RIGHT_NODE;
+      break;
+    case FlowKind.LEFT_NE_RIGHT_DECL:
+      event.kind = FlowKind.LEFT_EQ_RIGHT_DECL;
+      break;
+    case FlowKind.LEFT_NE_RIGHT_NODE:
+      event.kind = FlowKind.LEFT_EQ_RIGHT_NODE;
+      break;
+    case FlowKind.INSTANCEOF:
+      event.kind = FlowKind.NOTINSTANCE;
+      break;
+    case FlowKind.NOTINSTANCE:
+      event.kind = FlowKind.INSTANCEOF;
+      break;
+    case FlowKind.HAS:
+      event.kind = FlowKind.NOTHAS;
+      break;
+    case FlowKind.NOTHAS:
+      event.kind = FlowKind.HAS;
+      break;
+    default:
+      return null;
+  }
+  event.node = node as never;
+  return event;
+}
+
+function checkTrueFalseCompare(
+  lit: mctree.Literal,
+  compare: mctree.Node,
+  node: mctree.Node,
+  stmt: mctree.Node,
+  findDecl: (node: mctree.Node) => EventDecl | null
+) {
+  if (node.type !== "BinaryExpression") return null;
+  if (node.operator !== "!=" && node.operator !== "==") return null;
+  if (typeof lit.value !== "boolean") return null;
+  const event = getFlowEvent(compare, stmt, findDecl);
+  if (
+    !event ||
+    event.kind === FlowKind.LEFT_FALSEY ||
+    event.kind === FlowKind.LEFT_TRUTHY
+  ) {
+    return null;
+  }
+  if ((node.operator === "==") !== (lit.value === true)) {
+    invertFlowEvent(event, node);
+  } else {
+    event.node = node;
+  }
+  return event;
+}
+
 function getFlowEvent(
   node: mctree.Node,
   stmt: mctree.Node,
@@ -811,41 +871,28 @@ function getFlowEvent(
           };
         }
       }
+      if (node.left.type === "Literal") {
+        return checkTrueFalseCompare(
+          node.left,
+          node.right,
+          node,
+          stmt,
+          findDecl
+        );
+      } else if (node.right.type === "Literal") {
+        return checkTrueFalseCompare(
+          node.right,
+          node.left,
+          node,
+          stmt,
+          findDecl
+        );
+      }
       return null;
     case "UnaryExpression":
       if (node.operator === "!" || node.operator === "~") {
         const event = getFlowEvent(node.argument, stmt, findDecl);
-        if (!event) return null;
-        switch (event.kind) {
-          case FlowKind.LEFT_EQ_RIGHT_DECL:
-            event.kind = FlowKind.LEFT_NE_RIGHT_DECL;
-            break;
-          case FlowKind.LEFT_EQ_RIGHT_NODE:
-            event.kind = FlowKind.LEFT_NE_RIGHT_NODE;
-            break;
-          case FlowKind.LEFT_NE_RIGHT_DECL:
-            event.kind = FlowKind.LEFT_EQ_RIGHT_DECL;
-            break;
-          case FlowKind.LEFT_NE_RIGHT_NODE:
-            event.kind = FlowKind.LEFT_EQ_RIGHT_NODE;
-            break;
-          case FlowKind.INSTANCEOF:
-            event.kind = FlowKind.NOTINSTANCE;
-            break;
-          case FlowKind.NOTINSTANCE:
-            event.kind = FlowKind.INSTANCEOF;
-            break;
-          case FlowKind.HAS:
-            event.kind = FlowKind.NOTHAS;
-            break;
-          case FlowKind.NOTHAS:
-            event.kind = FlowKind.HAS;
-            break;
-          default:
-            return null;
-        }
-        event.node = node;
-        return event;
+        return invertFlowEvent(event, node);
       }
       return null;
     case "Identifier":

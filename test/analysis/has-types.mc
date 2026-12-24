@@ -73,3 +73,14 @@ function deadCode() as Void {
     // @expect "Undefined symbol NotAFunction"
     NotAFunction("All good");
 }
+
+function deadCode2() as Void {
+    if ((Lang.Array has :size == false) == true) {
+        return;
+    }
+    // There was a bug where this would be marked unreachable, and no
+    // error would be emitted.
+
+    // @expect "Undefined symbol NotAFunction"
+    NotAFunction("All good");
+}
