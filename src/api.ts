@@ -1465,12 +1465,10 @@ function enumFixup(
     const name = m.id.name;
     const init = getLiteralNode(m.init);
     if (init) {
-      if (init !== m.init) {
-        if (m.init.enumType) {
-          init.enumType = m.init.enumType;
-        }
-        m.init = init;
+      if (enumType) {
+        init.enumType = enumType;
       }
+      m.init = init;
       if (
         init.type === "Literal" &&
         init.raw &&
