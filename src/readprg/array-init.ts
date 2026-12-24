@@ -454,6 +454,9 @@ export function optimizeArrayInit(
     loop.taken = loopOffset;
     return true;
   }
+  if (!context.config.allowForbiddenOpts) {
+    return;
+  }
   const max = Math.floor(
     (100 - interpState.stack.length - interpState.locals.length) / 2
   );
