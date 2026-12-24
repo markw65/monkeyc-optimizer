@@ -2,6 +2,12 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.15
+
+- Disable some post optimizer optimizations that were triggering a newly added security check in Garmin's store
+- Fix an issue that could cause code to be incorrectly marked as not used
+- Fix an issue that could prevent code from being identified as not used
+
 ### 1.2.14
 
 - Update to [@markw65/prettier-plugin-monkeyc@1.0.71](https://github.com/markw65/prettier-plugin-monkeyc/blob/main/CHANGELOG.md#1071)
