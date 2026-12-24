@@ -1394,7 +1394,22 @@ export async function get_jungle(
 ): Promise<ResolvedJungle> {
   options = options || {};
   const cache: JungleCache = {
-    resources: { ...(resources || {}) },
+    resources: resources
+      ? Object.fromEntries(
+          Object.entries(resources).map(([name, resource]) => {
+            if (resource.products) {
+              resource = Object.assign(
+                Object.create(
+                  Object.getPrototypeOf(resource)
+                ) as JungleResourceMap[string],
+                resource
+              );
+              delete resource.products;
+            }
+            return [name, resource];
+          })
+        )
+      : {},
     resolvedPaths: {},
   };
   const result = await get_jungle_and_barrels(jungles, null, options, cache);
