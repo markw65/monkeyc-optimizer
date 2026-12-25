@@ -2,7 +2,7 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
 
-var default_regular_array as Array = [null, null, null, null, null, null];
+var default_regular_array as Array = [null, null, null, 1, null, null];
 (:notFr235)
 var default_byte_array as ByteArray = [0, 0, 0, 0, 0, 0]b;
 

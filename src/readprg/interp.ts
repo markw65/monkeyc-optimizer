@@ -13,6 +13,7 @@ import {
   mustBeTrue,
   SingletonTypeTagsConst,
   TypeTag,
+  ValueTypes,
   ValueTypeTagsConst,
 } from "../type-flow/types";
 import { unionInto } from "../type-flow/union-type";
@@ -325,6 +326,14 @@ function findEquivalent(
     return localIndex;
   }
   return stackIndex != null ? ~stackIndex : localIndex;
+}
+
+export function getKnownValue(
+  state: InterpState,
+  slot: number
+): ValueTypes | null {
+  const item = slot < 0 ? state.stack[~slot] : state.locals[slot];
+  return item && hasValue(item.type) ? item.type : null;
 }
 
 export function interpBytecode(
