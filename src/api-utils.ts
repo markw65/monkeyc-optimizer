@@ -3,7 +3,7 @@ import { LookupDefinition } from "./optimizer-types";
 export const enum SymbolStatus {
   Good,
   MaybeUndefinedForSomeProducts,
-  IsUDefinedForSomeProducts,
+  IsUndefinedForSomeProducts,
   IsUndefinedForAllProducts,
 }
 
@@ -19,7 +19,7 @@ export function categorizeLookupResults(
     return { status: SymbolStatus.IsUndefinedForAllProducts };
   }
   if (productMask == null) {
-    return { status: SymbolStatus.IsUDefinedForSomeProducts };
+    return { status: SymbolStatus.IsUndefinedForSomeProducts };
   }
   let definitelyMissingMask = productMask;
   let maybeMissingMask = 0n;
@@ -42,7 +42,7 @@ export function categorizeLookupResults(
       : definitelyMissingMask === 0n
         ? SymbolStatus.MaybeUndefinedForSomeProducts
         : definitelyMissingMask !== productMask
-          ? SymbolStatus.IsUDefinedForSomeProducts
+          ? SymbolStatus.IsUndefinedForSomeProducts
           : SymbolStatus.IsUndefinedForAllProducts;
   return { status, definitelyMissingMask, maybeMissingMask };
 }

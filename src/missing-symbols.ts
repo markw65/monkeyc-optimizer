@@ -70,7 +70,7 @@ export async function reportMissingSymbols(
                   diagnosticType
                 );
                 return undefined;
-              case SymbolStatus.IsUDefinedForSomeProducts:
+              case SymbolStatus.IsUndefinedForSomeProducts:
                 diagnostic(
                   state,
                   node,
