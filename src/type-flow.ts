@@ -2383,7 +2383,11 @@ function propagateTypes(
     return targetProductMask !== rootProductMask;
   });
   order.forEach((block) => {
-    if (needsProductOverrides && block.node) {
+    if (
+      needsProductOverrides &&
+      block.node &&
+      block.node.type !== "FunctionDeclaration"
+    ) {
       const targetProductMask =
         block.order == null
           ? 0n
