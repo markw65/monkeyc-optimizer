@@ -2,6 +2,10 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.17
+
+- Fix a bug where product masks could leak from one function to another, causing incorrect dead code diagnostics
+
 ### 1.2.16
 
 - Fix bug merging equiv sets - Fixes [#99](https://github.com/markw65/monkeyc-optimizer/issues/99)
