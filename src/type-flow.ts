@@ -397,6 +397,7 @@ function intersectEquiv(ts1: TypeStateMap, ts2: TypeStateMap, k: TypeStateKey) {
         ? delete ts1.get(k)!.equivSet
         : (ts1.get(k)!.equivSet = removed!)
     );
+    return true;
   }
   return false;
 }
