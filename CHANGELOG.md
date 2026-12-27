@@ -2,6 +2,17 @@
 
 All notable changes to the "monkeyc-optimizer" package will be documented in this file.
 
+### 1.2.16
+
+- Fix bug merging equiv sets - Fixes [#99](https://github.com/markw65/monkeyc-optimizer/issues/99)
+- Fix signedness of ipush1 argument - Fixes [#98](https://github.com/markw65/monkeyc-optimizer/issues/98)
+- Post build optimizer (various attempts to improve array initialization after Garmin banned the existing optimization on their store)
+  - Remove aputvs that write the value that's already stored
+  - Add removeDeadAllocs pass
+  - Add a deferPops pass to make more constants available via dup
+- Fix a bug preventing links for Toybox enums in the vscode extension
+- Fix a bug breaking analysis after removing a device from the manifest in the extension
+
 ### 1.2.15
 
 - Disable some post optimizer optimizations that were triggering a newly added security check in Garmin's store
