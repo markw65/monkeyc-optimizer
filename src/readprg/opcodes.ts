@@ -624,8 +624,9 @@ export function parseCode(view: DataView, lineTable: Map<number, LineNumber>) {
       case Opcodes.bpush:
       case Opcodes.dup:
       case Opcodes.argc:
-      case Opcodes.ipush1:
         return { op, arg: view.getUint8(current++), offset };
+      case Opcodes.ipush1:
+        return { op, arg: view.getInt8(current++), offset };
       case Opcodes.goto:
       case Opcodes.jsr:
       case Opcodes.bt:
