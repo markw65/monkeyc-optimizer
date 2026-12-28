@@ -2534,10 +2534,13 @@ export function resolveDiagnosticsMap(
   ).then(() => diagnosticsMap as Record<string, Diagnostic[]>);
 }
 
-export function clearDiagnostics(state: ProgramState, node: mctree.Node) {
+export function clearDiagnosticsMap(
+  diagnosticsMap: Record<string, PreDiagnostic[]> | undefined,
+  node: mctree.Node
+) {
   const loc = node.loc;
   if (!loc?.source) return;
-  const diagnostics = state.diagnostics?.[loc.source];
+  const diagnostics = diagnosticsMap?.[loc.source];
   if (!diagnostics) return;
   for (let i = diagnostics.length; i--;) {
     const diagnostic = diagnostics[i];
@@ -2548,6 +2551,11 @@ export function clearDiagnostics(state: ProgramState, node: mctree.Node) {
       diagnostics.splice(i, 1);
     }
   }
+}
+
+export function clearDiagnostics(state: ProgramState, node: mctree.Node) {
+  clearDiagnosticsMap(state.diagnostics, node);
+  clearDiagnosticsMap(state.inlineDiagnostics, node);
 }
 
 export function mergeDiagnostics(
