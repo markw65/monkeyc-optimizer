@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import { ParserOptions } from "prettier";
 import {
   clearDiagnostics,
+  clearDiagnosticsMap,
   collectNamespaces,
   diagnostic,
   diagnosticHelper,
@@ -1153,6 +1154,7 @@ async function optimizeMonkeyCHelper(
         istate = gistate;
         if (again) {
           again = false;
+          clearDiagnosticsMap(this.inlineDiagnostics, node);
           const top = this.stack.pop();
           this.traverse(node);
           this.stack.push(top!);
@@ -1405,6 +1407,7 @@ async function optimizeMonkeyCHelper(
   while (true) {
     state.usedByName = {};
     state.calledFunctions = {};
+    state.inlineDiagnostics = {};
     await collectAll();
     const changes = await cleanupAll(state);
     if (

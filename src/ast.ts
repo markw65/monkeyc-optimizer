@@ -278,8 +278,10 @@ export function withLoc<T extends mctree.Node>(
 ): T {
   if (start && start.loc) {
     node.start = start.start;
-    if (!node.end) node.end = start.end;
-    node.loc = { ...(node.loc || start.loc), start: start.loc.start };
+    const baseLoc =
+      node.loc && node.loc.source === start.loc.source ? node.loc : start.loc;
+    if (!node.end || baseLoc !== node.loc) node.end = start.end;
+    node.loc = { ...baseLoc, start: start.loc.start };
     if (end === start && start.origins) {
       node.origins = start.origins;
     }
@@ -291,7 +293,9 @@ export function withLoc<T extends mctree.Node>(
     }
   } else if (end && end.loc) {
     node.end = end.end;
-    node.loc = { ...(node.loc || end.loc), end: end.loc.end };
+    const baseLoc =
+      node.loc && node.loc.source === end.loc.source ? node.loc : end.loc;
+    node.loc = { ...baseLoc, end: end.loc.end };
   }
   return node;
 }
